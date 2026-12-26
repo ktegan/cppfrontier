@@ -125,7 +125,6 @@ fi
 if (( corpus )); then
   for check in pure2 mixed; do
     BIN=$OUT/bin/translate CXX=$OUT/bin/cxx JOBS=${JOBS:-6} OUT=$OUT/corpus-$check \
-      REWRITTEN="pure2-last-use pure2-types-order-independence-and-nesting" \
       bash "$REPO/tools/corpus-$check.sh" < /dev/null > "$OUT/corpus-$check.txt" 2>&1
     for f in "$R/$check"-*.cpp2; do
       n=$(basename "$f" .cpp2)

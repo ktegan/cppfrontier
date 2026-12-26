@@ -230,7 +230,7 @@ regex: type = {
     }
 
     full_match: (inout this, input: std::string_view) -> bool = {
-        current := closure(:std::set<int> = (start));
+        current := closure(:std::set<int> = (start,));
         for input do (c) {
             next: std::set<int> = ();
             for current do (s) {

@@ -122,7 +122,7 @@ counter: type = {
     visit_text: (override inout this, n: text_node) = {
         counts["text"]++;
         deepest = std::max(deepest, n.depth());
-        ss: std::istringstream = (n.text);
+        ss := std::istringstream(n.text);
         w: std::string = ();
         while ss >> w { words++; }
     }
@@ -167,14 +167,14 @@ transformer: type = {
 
 main: () = {
     root := make_element("html", ());
-    body := adopt(root, make_element("body", :std::vector<std::string> = ("page")));
+    body := adopt(root, make_element("body", :std::vector<std::string> = ("page",)));
     h := adopt(body, make_element("h1", :std::vector<std::string> = ("title", "loud")));
     _ = adopt(h, shared.new<text_node>("hello dom"));
     _ = adopt(body, shared.new<comment>("generated"));
     p := adopt(body, make_element("p", ()));
     p*.attributes["id"] = "intro";
     _ = adopt(p, shared.new<text_node>("a visitor walks the tree"));
-    em := adopt(p, make_element("em", :std::vector<std::string> = ("loud")));
+    em := adopt(p, make_element("em", :std::vector<std::string> = ("loud",)));
     leaf := adopt(em, shared.new<text_node>("twice"));
     _ = adopt(body, make_element("hr", ()));
 

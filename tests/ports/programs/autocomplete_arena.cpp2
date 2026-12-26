@@ -192,7 +192,7 @@ tokenize: (text: std::string_view) -> std::vector<std::string_view> = {
 }
 
 lower: (s: std::string_view) -> std::string = {
-    out: std::string = (s);
+    out := std::string(s);
     for out do (inout c) {
         if c >= 'A' && c <= 'Z' { c = c - 'A' + 'a'; }
     }

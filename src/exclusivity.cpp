@@ -1,6 +1,7 @@
 #include <cppfrontier/pipeline.hpp>
 #include "check/check.hpp"
 #include "check/typed_detail.hpp"
+#include "expression_queries.hpp"
 #include "facts.hpp"
 
 #include <algorithm>
@@ -358,7 +359,7 @@ private:
             else if constexpr (std::is_same_v<form_type, statement::block_form>) {
                 for (const auto& parameter : form.parameters) {
                     auto declared = std::vector<cpp2_ref>{};
-                    if (constructs_from_list(parameter)) {
+                    if (constructs_object(parameter)) {
                         declared.push_back(name_ref(parameter.value.name_span.begin, parameter.value.name));
                     }
                     check_text(parameter.initializer, scopes_.at(parameter), declared);
@@ -691,7 +692,7 @@ private:
                         name_ref(found.value.name_span.begin, found.value.name))) {
                     return referred_text{&found.initializer, point, false, range};
                 }
-                if (constructs_from_list(found) || !refers(found.value)) return std::nullopt;
+                if (constructs_object(found) || !refers(found.value)) return std::nullopt;
                 return referred_text{&found.initializer, point};
             }
             return std::nullopt;

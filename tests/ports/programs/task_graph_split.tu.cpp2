@@ -34,7 +34,7 @@ run_parallel: (inout g: graph, workers: int) -> run_stats = {
                     inputs: std::vector<std::string> = ();
                     skip := false;
                     {
-                        _: std::lock_guard<std::mutex> = (state_mtx&$*);
+                        lock := std::lock_guard<std::mutex>(state_mtx&$*);
                         for n*.deps do (d) {
                             dn := g&$*.nodes[d].get();
                             if dn*.state != task_state::done { skip = true; }
@@ -48,7 +48,7 @@ run_parallel: (inout g: graph, workers: int) -> run_stats = {
                         r := n*.work*.run(inputs);
                         st&$*.leave();
                         total_runs++;
-                        _: std::lock_guard<std::mutex> = (state_mtx&$*);
+                        lock := std::lock_guard<std::mutex>(state_mtx&$*);
                         if r {
                             n*.output = r*;
                             n*.state = task_state::done;
@@ -58,7 +58,7 @@ run_parallel: (inout g: graph, workers: int) -> run_stats = {
                     }
                     finished_all := false;
                     {
-                        _: std::lock_guard<std::mutex> = (state_mtx&$*);
+                        lock := std::lock_guard<std::mutex>(state_mtx&$*);
                         for users&$*[n*.name] do (u) {
                             remaining&$*[u]--;
                             if remaining&$*[u] == 0 {

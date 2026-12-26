@@ -32,11 +32,11 @@ of_atomic: () -> std::string = { a: std::atomic<int> = 10; return cpp2::to_strin
 by_reference: () -> std::string = { z := 0; r := std::ref(z); return cpp2::to_string(10 / r + z); }
 by_enum: () -> std::string = { e: level = none; return cpp2::to_string(10 / e); }
 by_duration: () -> std::string = {
-    w: std::chrono::seconds = 10;
-    s: std::chrono::seconds = 0;
+    w: std::chrono::seconds = std::chrono::seconds(10);
+    s: std::chrono::seconds = std::chrono::seconds(0);
     return cpp2::to_string(w / s);
 }
-duration_by_zero: () -> std::string = { w: std::chrono::seconds = 10; z := 0; return cpp2::to_string((w / z).count()); }
+duration_by_zero: () -> std::string = { w: std::chrono::seconds = std::chrono::seconds(10); z := 0; return cpp2::to_string((w / z).count()); }
 floating: () -> std::string = { a: std::atomic<int> = 0; return cpp2::to_string(1.0 / a); }
 fine: () -> std::string = { a: std::atomic<int> = 5; return cpp2::to_string(10 / a); }
 index_enum: () -> std::string = { v: std::vector<int> = (1, 2); e: level = high; return cpp2::to_string(v[e]); }

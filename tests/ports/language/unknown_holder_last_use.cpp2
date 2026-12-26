@@ -31,22 +31,22 @@ inline auto label_of(const tracked& t) -> const char* { return t.text.empty() ? 
 take: (copy t: tracked) = std::cout << t.text.ssize() << "\n";
 main: () = {
     a: tracked = ("a string long enough to live on the heap a");
-    c: count = (unchecked_narrow<int>(a.text.ssize()));
+    c: count = (unchecked_narrow<int>(a.text.ssize()),);
     take(a);
     std::cout << c.n << "\n";
 
     b: tracked = ("a string long enough to live on the heap b");
-    n: name = (b.text);
+    n: name = (b.text,);
     take(b);
     std::cout << n.text << "\n";
 
     d: tracked = ("a string long enough to live on the heap d");
-    p: pinned = (label_of(d));
+    p: pinned = (label_of(d),);
     take(d);
     std::cout << p.p << "\n";
 
     e: tracked = ("a string long enough to live on the heap e");
-    u: cursor = (e.text.c_str());
+    u: cursor = (e.text.c_str(),);
     take(e);
     std::cout << u.p << "\n";
 

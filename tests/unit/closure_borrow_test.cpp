@@ -129,8 +129,8 @@ TEST_CASE("a function expression's borrows follow it out of member functions", "
         {"a static function's", "w: type = { g: (name: " + text + ") -> _ = " + closure + "; }\n", "w::g({})"},
     });
     // Its object: a temporary, and one whose scope has ended.
-    for (const auto& body : {"-> std::string_view = q; }", "-> _ = :() -> std::size_t = { return q.size(); }; }",
-                             "-> std::function<() -> std::size_t> = { return :() -> std::size_t = { return q.size(); }; } }"}) {
+    for (const auto& body : {"-> std::string_view = q; }", "-> _ = :() -> std::size_t = { return this.q.size(); }; }",
+                             "-> std::function<() -> std::size_t> = { return :() -> std::size_t = { return this.q.size(); }; } }"}) {
         const auto use = std::string{body}.starts_with("-> std::string_view") ? "f.size()" : "f()";
         const auto source = owner + "g: (this) " + body + "\n"
             "main_temporary: () = { f := w(\"abc\").g(); std::cout << " + use + "; }\n"

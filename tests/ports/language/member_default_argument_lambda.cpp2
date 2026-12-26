@@ -5,7 +5,7 @@
 X: type = {
     public n: int = 2;
     f: (this, g: std::function<int(int)> = :(x: int) -> int = x + 1) -> int = {
-        add := :(x: int) -> int = x + n;
+        add := :(x: int) -> int = x + this.n;
         return add(g(n));
     }
     h: (this, k: int = :() -> int = 7;()) -> int = k + n;

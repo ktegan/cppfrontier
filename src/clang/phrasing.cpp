@@ -378,6 +378,12 @@ auto table() -> const std::map<unsigned, phrase_function>& {
                                                         "moved, as 'move x' or a last use is"}
                                           : std::string{})};
         }},
+        {diag::err_ovl_no_viable_oper, [](const clang_report_group& group, node_kind) -> phrased {
+            if (argument(group.primary, 0) != "=") return as_reported(group);
+            return {.code = "no-assignment",
+                    .message = "the type of this object has no '=' that takes this value; to assign a new object "
+                               "that a constructor makes from it, name the type, as 'x = T(v)'; a list of one element is '(v,)'"};
+        }},
         {diag::err_no_member, [](const clang_report_group& group, node_kind) -> phrased {
             return {.code = "no-member",
                     .message = shown(group.primary, 1) + " has no member " + shown(group.primary, 0)};

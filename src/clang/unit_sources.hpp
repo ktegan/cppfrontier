@@ -22,6 +22,8 @@ public:
     [[nodiscard]] auto file_of(clang::FileID file) -> std::optional<std::uint32_t>;
     // The file of the parse that `file_of` found to be `file`, or an invalid one.
     [[nodiscard]] auto found(std::uint32_t file) const -> clang::FileID;
+    // The innermost range at `location`'s expansion, or null if it is in no lowered file.
+    [[nodiscard]] auto range_at(clang::SourceLocation location) -> const lowered_range*;
     // Whether `location`'s expansion is in a lowered file.
     [[nodiscard]] auto contains(clang::SourceLocation location) -> bool {
         return file_of(sources_.getFileID(sources_.getExpansionLoc(location))).has_value();

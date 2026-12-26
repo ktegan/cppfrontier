@@ -8,8 +8,8 @@
 // so the in-process Clang check reports these (`view_part_return_error` for
 // members). Upstream emits the dangling views.
 // errors-from: clang
-// expect-error: (21,74): error: a return cannot return a view of a local variable
-// expect-error: (22,72): error: a return cannot return a view of a local variable
+// expect-error: (21,75): error: a return cannot return a view of a local variable
+// expect-error: (22,73): error: a return cannot return a view of a local variable
 // expect-error: (23,75): error: a return cannot return a view of a local variable
 // expect-error: (24,74): error: a return cannot return a view of a local variable
 // expect-error: (25,73): error: a return cannot return a view of a local variable
@@ -18,14 +18,14 @@
 // expect-error: (30,45): error: this expression makes a temporary std::vector<std::string>, which this view or pointer would outlive
 // expect-error: (31,43): error: this expression makes a temporary std::optional<std::string>, which this view or pointer would outlive
 // expect-error: (32,54): error: this expression makes a temporary std::optional<std::string>, which this view or pointer would outlive
-element: () -> std::string_view = { v: std::vector<std::string> = ("a"); return v[0]; }
-front: () -> std::string_view = { v: std::vector<std::string> = ("a"); return v.front(); }
+element: () -> std::string_view = { v: std::vector<std::string> = ("a",); return v[0]; }
+front: () -> std::string_view = { v: std::vector<std::string> = ("a",); return v.front(); }
 at: () -> std::span<const int> = { v: std::vector<std::vector<int>> = (); return v.at(0); }
 value: () -> std::string_view = { o: std::optional<std::string> = ("x"); return o.value(); }
 held: () -> std::string_view = { o: std::optional<std::string> = ("x"); return (o*); }
 pointee: () -> std::string_view = { p := unique.new<std::string>("x"); return p*; }
 by_copy: (copy v: std::vector<std::string>) -> std::string_view = v.back();
-vec: () -> std::vector<std::string> = ("a");
+vec: () -> std::vector<std::string> = ("a",);
 opt: () -> std::optional<std::string> = std::string("x");
 temporary_element: () -> std::string_view = vec()[0];
 temporary_value: () -> std::string_view = opt().value();

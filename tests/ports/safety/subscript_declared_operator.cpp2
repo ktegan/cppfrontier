@@ -17,8 +17,8 @@ main: () = {
     cpp2::bounds_safety.set_handler(throw_violation&);
     v: V = (1, 2, 3);
     w: std::vector<int> = (1, 2, 3);
-    k: Key = (7);
-    j: Key = (1);
+    k: Key = (7,);
+    j: Key = (1,);
     std::cout << v[k] << " " << v[1] << " " << w[j] << "\n";
     try {
         std::cout << w[k] << "\n";

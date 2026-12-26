@@ -27,7 +27,7 @@ main: () = {
 
     c: std::string = "a string long enough to live on the heap c";
     b3: book = ();
-    v3: std::vector<*book> = (b3&);
+    v3: std::vector<*book> = (b3&,);
     std::ranges::for_each(std::views::iota(0, 1), :(i: int) = { v3&$*[i]*.add(c&$*); });
     std::cout << take(c) << " [" << b3.names[0] << "]\n";
 }

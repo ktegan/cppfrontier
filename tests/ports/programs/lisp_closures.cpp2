@@ -9,7 +9,7 @@
 
 symbol: @value type = {
     public name: std::string = ();
-    operator=: (out this, n: std::string_view) = { name = n; }
+    operator=: (out this, n: std::string_view) = { name = std::string(n); }
 }
 
 list_t: type == std::vector<std::shared_ptr<value>>;

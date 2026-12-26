@@ -24,17 +24,17 @@ main: () = {
     ns := take(s);
     std::cout << ns << " [" << w << "]\n";
 
-    t: words = ("a sentence long enough to be on the heap");
+    t: words = ("a sentence long enough to be on the heap",);
     v := t[0];
     nt := size(t);
     std::cout << nt << " [" << v << "]\n";
 
-    u: words = ("a sentence long enough to be on the heap");
+    u: words = ("a sentence long enough to be on the heap",);
     p := u*;
     nu := size(u);
     std::cout << nu << " [" << p << "]\n";
 
-    x: words = ("a sentence long enough to be on the heap");
+    x: words = ("a sentence long enough to be on the heap",);
     n := x~;
     nx := size(x);
     std::cout << nx << " " << n << "\n";

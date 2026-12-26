@@ -33,7 +33,7 @@ sku: @value type = {
     code: std::string = ();
     operator=: (out this, c: std::string_view)
         pre(c.size() == 6, "sku codes have six characters")
-    = { code = c; }
+    = { code = std::string(c); }
     text: (this) -> std::string = code;
 }
 

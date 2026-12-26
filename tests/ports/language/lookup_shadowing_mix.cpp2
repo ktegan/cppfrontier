@@ -46,5 +46,5 @@ main: () = {
     std::cout << o.get() << " " << o.N::get() << " " << o.M::get() << " " << o.MI::get() << " "
               << o.::get() << " " << o.N::S::get() << " " << o.SA::get() << "\n";
     t: T = ();
-    std::cout << P::g() << P::k() << " " << t.run() << t.tmpl(:std::vector<int> = (1)) << "\n";
+    std::cout << P::g() << P::k() << " " << t.run() << t.tmpl(:std::vector<int> = (1,)) << "\n";
 }

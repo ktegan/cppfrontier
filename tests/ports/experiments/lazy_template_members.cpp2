@@ -4,7 +4,7 @@
 // also ones with `<` and `>` in parentheses.
 outer: <T: type> type = {
     inner: <U: type> type = { public t: lazy std::vector<U> = (U(1), U(2)); }
-    public o: lazy std::vector<T> = (T(5));
+    public o: lazy std::vector<T> = (T(5),);
 }
 ns: namespace = { box: <T: type> type = { public b: lazy T = T(8); } }
 flag: <B: bool> type = { public f: lazy int = B as int; }

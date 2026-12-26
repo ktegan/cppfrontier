@@ -50,6 +50,13 @@ inline auto whole_expression(const expression_text& text) -> const expression* {
     return &ungrouped(tokens, children.front());
 }
 
+// Whether the fold `node` folds over the comma operator.
+inline auto folds_comma(const std::vector<expression_token>& tokens, const expression& node) -> bool {
+    const auto& last = node.children.back();
+    return last.first > node.op ? tokens[node.op + 1].text == "," && node.op + 2 == last.first
+                                : tokens[last.last].text == "," && last.last + 1 == node.op;
+}
+
 // The function expression that the default of a deduced parameter is, as in
 // `f := :(x) = x;`, whose closure type the parameter's type defaults to, or
 // empty.

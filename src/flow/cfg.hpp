@@ -130,13 +130,6 @@ auto locate_use(const expression_text& text, std::size_t token, local_use& use) 
 // The second of two `out` arguments in `uses` that can both be evaluated.
 [[nodiscard]] auto repeated_out(const std::vector<local_use>& uses) -> const local_use*;
 
-// The later of two uses in `uses`, one the operand of `++` or `--`, that can
-// both be evaluated and that C++17 does not sequence (`sequenced`), as in
-// `i++ + i`, which is undefined behavior; with that operator.
-[[nodiscard]] auto unsequenced_increment(const expression_text& text,
-                                         const std::vector<local_use>& uses)
-    -> std::pair<const local_use*, std::string_view>;
-
 // `uses`, the uses of `text`, in the order they are evaluated. Under
 // `try-operator`, each operand of a `?` is evaluated before the rest of its
 // statement, in the order the operands are hoisted, and the function may

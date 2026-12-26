@@ -33,22 +33,6 @@ auto split_of(const expression_text& text, std::size_t first, std::size_t second
     }
 }
 
-// The operator, `++` or `--`, whose whole operand is the mention at token
-// `token` of `text`, or empty.
-auto increment_of(const expression_text& text, std::size_t token) -> std::string_view {
-    for (const auto* node = &text.root;;) {
-        const auto index = child_holding(*node, token);
-        if (!index) return {};
-        const auto& child = node->children[*index];
-        if (node->kind == expression_kind::postfix && child.first == token &&
-            child.last == token + 1) {
-            const auto& op = text.tokens[node->op].text;
-            return op == "++" || op == "--" ? std::string_view{op} : std::string_view{};
-        }
-        node = &child;
-    }
-}
-
 // The tokens [first, last) of the text at `prefix`, the token indices of a
 // string and an interpolation's ordinal in it from the outermost text, as
 // `mention::path`.
@@ -270,23 +254,6 @@ auto repeated_out(const std::vector<local_use>& uses) -> const local_use* {
         }
     }
     return nullptr;
-}
-
-auto unsequenced_increment(const expression_text& text, const std::vector<local_use>& uses)
-    -> std::pair<const local_use*, std::string_view> {
-    for (const auto& one : uses) {
-        const auto op = one.path.size() == 1 ? increment_of(text, one.token) : std::string_view{};
-        if (op.empty()) continue;
-        for (const auto& other : uses) {
-            if (&other == &one || exclusive(one, other) ||
-                evaluated_before(text, one.token, other.token) ||
-                evaluated_before(text, other.token, one.token)) {
-                continue;
-            }
-            return {one.token < other.token ? &other : &one, op};
-        }
-    }
-    return {};
 }
 
 auto evaluation_groups(const parsed_expression& text, local_uses uses,

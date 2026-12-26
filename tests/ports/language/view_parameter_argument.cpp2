@@ -8,7 +8,7 @@
 h: (z: std::span<int>) -> int = z[0];
 k: (z: std::string_view) -> int = z.ssize();
 main: () = {
-    a: std::array<int, 1> = (1);
+    a: std::array<int, 1> = (1,);
     std::cout << h(a) << "\n";
     v: std::vector<int> = (2, 3);
     std::cout << h(v) << "\n";

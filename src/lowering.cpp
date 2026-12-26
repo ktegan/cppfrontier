@@ -354,8 +354,8 @@ auto render_object_initializer(const parsed_expression& text,
     return "{" + rendered + "}";
 }
 
-// Whether `text` is a list `(a, b)` of two or more elements or a pack
-// expansion `(xs...)`; `(x)` and `(x,)` are grouping. Cpp2 has no comma
+// Whether `text` is a list `(a, b)` or `(x,)` or a pack
+// expansion `(xs...)`; `(x)` is grouping. Cpp2 has no comma
 // operator, so a list is list-initialized.
 auto is_list_expression(const parsed_expression& text) -> bool {
     const auto& tree = text.tree();
@@ -493,6 +493,12 @@ auto initializes_through_braced(const type_id& type, const parsed_expression& te
         single_expression(text.tree()), options.scopes, options.point);
 }
 
+// Whether the one value `text` is a construction `T(args)` that names `type`.
+auto constructs_type(const type_id& type, const parsed_expression& text) -> bool {
+    return !text.empty() && !is_list_initializer(text) &&
+        constructs_type(type, text.tree().tokens, single_expression(text.tree()));
+}
+
 // `cpp2::impl::braced<T>(x)`, which is `T{x}` unless `x` is already a `T`.
 auto braced_call(const type_id& type, std::string_view value,
                  const lowering_context* context) -> std::string {
@@ -520,7 +526,7 @@ auto render_declared_initializer(const parsed_expression& text, const type_id& t
                                  cpp1_expression_options options) -> std::string {
     auto value = render_initializer(text, options);
     if (!value.single) return std::move(value.text);
-    if (type.is_wildcard()) return "= " + value.text;
+    if (type.is_wildcard() || constructs_type(type, text)) return "= " + value.text;
     if (initializes_through_braced(type, text, options)) {
         return "= " + braced_call(type, value.text, options.context);
     }
@@ -550,6 +556,7 @@ auto render_typed_initializer(const parsed_expression& text, const type_id& type
     -> std::string {
     auto value = render_initializer(text, options);
     if (!value.single) return std::string{spelling} + value.text;
+    if (constructs_type(type, text)) return value.text;
     if (!text.empty() && value_initializes_through_braced(type, text.tree().tokens,
             single_expression(text.tree()), options.scopes, options.point)) {
         return braced_call(type, value.text, options.context);
@@ -1875,7 +1882,7 @@ auto render_statement_text(const statement& statement, line_text& output, int de
             value.type = with_body_expressions(
                 with_declared_types(std::move(value.type), options_at(block_options, point)),
                 options_at(block_options, point));
-            const auto constructs = constructs_from_list(parameter);
+            const auto constructs = constructs_object(parameter);
             const auto declarator = constructs
                 ? std::string{parameter_unused_prefix(value)} +
                     render_cpp1_type(value.type, expression_options.context) +
@@ -2561,14 +2568,6 @@ auto render_function_parameters(const ir_declaration& declaration, bool with_def
         }());
     }
     return result;
-}
-
-auto has_void_return(const ir_declaration& declaration) -> bool {
-    const auto form = return_form_of(declaration);
-    // `main: () = expr;` returns nothing, as `main: () = { expr; }` does.
-    return form == return_form::implicit_void ||
-        (form == return_form::implicit_deduced && declaration.is_entry_point) ||
-        (form == return_form::declared && declaration.type.is_void());
 }
 
 // `::N::M::` and the inline namespace for a function of namespace `N::M`, so
@@ -3721,19 +3720,20 @@ auto render_member_initializers(const ir_declaration& declaration,
              initializer.value == "cpp2::move(that)." + render_name(initializer.member)));
         // So is a member whose type may be a reference, which
         // `cpp2::impl::braced` rejects binding a temporary that it would outlive.
-        const auto direct = (!initializer.is_base || !initializer.type.empty() || from_that) &&
+        const auto constructed = !initializer.is_base && constructs_type(held_type, value);
+        const auto direct = constructed || (!initializer.is_base || !initializer.type.empty() || from_that) &&
             !held_type.empty() && !is_list_initializer(value) &&
             (initializes_through_braced(held_type, value, options) ||
              (!initializer.is_base && !value.empty() &&
               may_be_reference_type(held_type, options.scopes, options.point)));
-        const auto open = !direct ? "{" + (held.empty() ? "" : held + "{")
+        const auto open = constructed ? std::string{"("} : !direct ? "{" + (held.empty() ? "" : held + "{")
             : !held.empty()
             ? "{cpp2::impl::braced<" + render_cpp1_type(held_type, expression_options.context) +
                 ">("
             : copies_that ? std::string{"("}
             : "(cpp2::impl::braced<" + render_cpp1_type(held_type, expression_options.context) +
                 ">(";
-        const auto close = std::string{!direct ? (held.empty() ? "}" : "}}")
+        const auto close = std::string{constructed ? ")" : !direct ? (held.empty() ? "}" : "}}")
                                        : !held.empty() ? ")}" : copies_that ? ")" : "))"};
         // A pack of bases, or a value that begins with an expansion, may
         // evaluate its first value any number of times, and a list cannot

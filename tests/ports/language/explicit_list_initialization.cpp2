@@ -26,7 +26,7 @@ copy_default: (copy s: Span = (3, 4)) = show(s);
 template_default: <T: type> (s: Span = (T(7), T(7))) = show(s);
 constant: () -> const Span = { return (5, 6); }
 // `std::chrono::seconds` converts from its count only explicitly.
-seconds: (d: std::chrono::seconds = (8)) -> i64 = d.count();
+seconds: (d: std::chrono::seconds = std::chrono::seconds(8)) -> i64 = d.count();
 // A braced value binds a reference.
 global: int = 8;
 reference: () -> cpp1_ref<int> = { return (global); }

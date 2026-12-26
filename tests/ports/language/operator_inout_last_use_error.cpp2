@@ -25,7 +25,7 @@ operator~: (inout a: Acc) -> int = { a.total = a.total~; return a.total; }
 Ptr: type = {
     v: int = 1;
     operator=: (out this) = { }
-    operator*: (inout this) -> int = v++;
+    operator*: (inout this) -> int = { v++; return v; }
 }
 call: () = {
     a: Acc = ();

@@ -25,7 +25,7 @@ ns: namespace = {
 }
 show: (x: int) -> std::string = "<" + std::to_string(x) + ">";
 items: (v: std::vector<int>) -> std::vector<int> = v;
-inc: (inout i: int) = i++;
+inc: (inout i: int) = { i++; }
 
 sum: <Ts...: type> (xs...: Ts) -> int = (0 + ... + xs);
 doubled: <Ts...: type> (xs...: Ts) -> int = (0 + ... + xs.ns::tw());

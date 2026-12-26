@@ -8,6 +8,8 @@
 #include "diag.hpp"
 #include "finish_parse.hpp"
 #include "unknown_holder.hpp"
+#include "one_value_initializer.hpp"
+#include "unread_capture.hpp"
 #include "unused_operator.hpp"
 
 #include <algorithm>
@@ -40,6 +42,8 @@ auto finish_parse(ASTContext& context, Sema& sema, const lowered_unit& lowered, 
     report_declared_noexcept(sema, lowered);
     report_delete_through_base(context, lowered);
     report_unused_operators(sema, lowered);
+    report_one_value_initializers(sema, lowered);
+    report_unread_captures(context, lowered);
     translator.translate(context, sema);
     if (analyze) analyze(*bind_facts(lowered, context));
     return std::nullopt;

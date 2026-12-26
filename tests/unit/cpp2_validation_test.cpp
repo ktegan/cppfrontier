@@ -300,7 +300,7 @@ TEST_CASE("prefix increment is rejected but postfix increment is not",
           "[validation][expressions][review]") {
     CHECK(has_diagnostic(translates("main: () = { i := 0; ++i; }\n"), "cpp1-prefix-increment"));
     CHECK(has_diagnostic(translates("main: () = { i := 0; x := --i; }\n"), "cpp1-prefix-increment"));
-    const auto postfix = translates("main: () = { i := 0; i++; j := i--; }\n");
+    const auto postfix = translates("main: () = { i := 0; i++; i--; }\n");
     INFO(postfix.cpp1);
     CHECK_FALSE(postfix.has_errors());
 }
@@ -337,7 +337,7 @@ TEST_CASE("a contract condition cannot be a declaration", "[validation][contract
     CHECK_FALSE(valid.has_errors());
 }
 
-TEST_CASE("a parenthesized for range is grouping unless it lists two or more elements",
+TEST_CASE("a parenthesized for range is grouping unless it has a comma",
           "[validation][syntax][for]") {
     const auto result = translates(
         "f: (v: std::vector<int>) = {\n"
@@ -347,14 +347,13 @@ TEST_CASE("a parenthesized for range is grouping unless it lists two or more ele
         "    for (((3, 4))) do (e) { _ = e; }\n"
         "    for (0, 1, 2) do (e) { _ = e; }\n"
         "    for (0, 1, 2,) do (e) { _ = e; }\n"
-        "    x := (1 + 2,) * 3;\n"
+        "    x := (1 + 2) * 3;\n"
         "    _ = x;\n"
         "}\n");
     INFO(result.cpp1);
     CHECK_FALSE(result.has_errors());
     CHECK(result.cpp1.find(": (v)) {") != std::string::npos);
-    CHECK(result.cpp1.find(": { v }") == std::string::npos);
-    CHECK(result.cpp1.find(": { v, }") == std::string::npos);
+    CHECK(result.cpp1.find(": { v, }) {") != std::string::npos);
     CHECK(result.cpp1.find(": { 3, 4 }) {") != std::string::npos);
     CHECK(result.cpp1.find(": { 0, 1, 2 }) {") != std::string::npos);
     CHECK(result.cpp1.find(": { 0, 1, 2, }) {") != std::string::npos);

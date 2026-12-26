@@ -52,23 +52,6 @@ struct initialized_parameter final {
     parsed_expression initializer;
 };
 
-// Whether the statement parameter `value` is a new object constructed from a
-// parenthesized list, `(x: T = (args))`: a typed `in` one, a `T const`, or a
-// `move` or `forward` one whose type deduces nothing, a `T`, from a list
-// `()`, `(a, b)` or `(xs...)`; such a one binds one value `(x)` as `= x` does.
-[[nodiscard]] inline auto constructs_from_list(const initialized_parameter& value) -> bool {
-    const auto& type = value.value.type;
-    const auto passing = value.value.passing;
-    if (!value.initializer.source().starts_with('(') || type.is_wildcard()) return false;
-    if (passing == passing_style::in) return true;
-    if ((passing != passing_style::move && passing != passing_style::forward) ||
-        type.core().is_wildcard()) {
-        return false;
-    }
-    const auto& tree = value.initializer.tree();
-    return tree.root.children.size() == 1 && is_list_group(tree.tokens, tree.root.children.front());
-}
-
 [[nodiscard]] inline auto is_main_args_parameter(const parameter& value) noexcept -> bool {
     return value.name == "args" && value.passing == passing_style::in &&
         value.type.is_wildcard() && !value.type.is_cpp1_auto();

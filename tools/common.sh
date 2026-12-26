@@ -9,6 +9,21 @@ RUNTIME=$(realpath "${RUNTIME:-$REPO/runtime}")
 source "$REPO/tools/pch.sh"
 # Upstream expected-output directory for the compiler in use, e.g. clang-19-c++23-libcpp.
 RESULTS=${RESULTS:-gcc-14-c++2b}
+# The regression tests that tools/upstream-rewrites.pl rewrites first, since
+# cppfrontier's rules differ.
+REWRITTEN=${REWRITTEN-pure2-last-use pure2-statement-scope-parameters
+  pure2-types-order-independence-and-nesting pure2-bugfix-for-assign-expression-list
+  mixed-parameter-passing mixed-parameter-passing-with-forward
+  mixed-postfix-expression-custom-formatting}
+# upstream_source <test> <directory>: the directory to translate the regression
+# test from, <directory> when it is rewritten, which writes it there.
+upstream_source() {
+  if [[ " "$(echo $REWRITTEN)" " == *" $1 "* ]]; then
+    perl "$REPO/tools/upstream-rewrites.pl" "$R/$1.cpp2" > "$2/$1.cpp2"; echo "$2"
+  else
+    echo "$R"
+  fi
+}
 # The expected output of regression test $1 for upstream's results directory $2:
 # a file in tests/corpus/ replaces upstream's where the output deliberately differs,
 # and one in tests/corpus/$2/ where it also depends on the compiler.

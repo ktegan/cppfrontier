@@ -151,5 +151,7 @@ main: () = {
     it := evens.begin();
     old := it;
     it++;
-    std::cout << "increment: (old*)$ then (it*)$, equal (old == it)$, in place: ((it++)*)$\n";
+    std::cout << "increment: (old*)$ then (it*)$, equal (old == it)$";
+    it++;
+    std::cout << ", in place: (it*)$\n";
 }

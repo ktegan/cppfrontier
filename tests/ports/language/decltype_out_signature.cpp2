@@ -16,7 +16,7 @@ main: () = {
     a: int;
     b: int;
     c: int;
-    v: std::vector<int> = (5);
+    v: std::vector<int> = (5,);
     h := :(out x: int) -> decltype(x) = { x = 3; return x * 2; };
     std::cout << f(out a, v);
     std::cout << g(out b);
@@ -24,6 +24,6 @@ main: () = {
     std::cout << " " << a << b << c;
     d: std::vector<int>;
     e: std::vector<int>;
-    w: std::vector<int> = (7);
+    w: std::vector<int> = (7,);
     std::cout << " " << k(out d, 1) << t(out e, w) << "\n";
 }

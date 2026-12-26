@@ -134,7 +134,7 @@ assemble: (source: std::string_view) -> std::vector<instruction> = {
     names: std::map<std::string, op> = ();
     for all_ops() do (o) { names[o.to_string()] = o; }
     result: std::vector<instruction> = ();
-    words: std::istringstream = (std::string(source));
+    words := std::istringstream(std::string(source));
     word: std::string = ();
     while words >> word {
         found := names.find(word);

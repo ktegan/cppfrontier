@@ -605,7 +605,7 @@ TEST_CASE("a name that refers to an object is that object", "[experiments][exclu
         "    (q := x) { add(x, q); }\n"                                      // 11
         "    (copy q := x) { add(x, q); }\n"                                 // 12
         "    (q := y) { add(x, q); }\n"                                      // 13
-        "    (q: int = (x)) { add(x, q); }\n"                                // 14
+        "    (q: int = int(x)) { add(x, q); }\n"                             // 14
         "    p: P = ();\n"                                                   // 15
         "    (inout q := p) { add(q.x, p.y); add(q.x, p.x); }\n"             // 16
         "    (inout q := p.x) { add(q, p.y); add(q, p.x); }\n"               // 17

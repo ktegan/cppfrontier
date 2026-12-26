@@ -22,13 +22,13 @@ main: () = {
     b: splitter = (13);
     s: std::string = "astonishingly long first word, then the rest";
     w := b[s];
-    ws: std::vector<decltype(w)> = (w);
+    ws: std::vector<decltype(w)> = (w,);
     ns := take(s);
     std::cout << ns << " [" << ws[0] << "]\n";
 
     t: std::string = "astonishingly long first word, then the rest";
     wt := b / t;
-    wts: std::vector<decltype(wt)> = (wt);
+    wts: std::vector<decltype(wt)> = (wt,);
     nt := take(t);
     std::cout << nt << " [" << wts[0] << "]\n";
 

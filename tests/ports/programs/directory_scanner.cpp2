@@ -83,7 +83,7 @@ summarize: (root: fs::path) -> (files: int, dirs: int, bytes: std::uintmax_t, de
     dirs = 0;
     bytes = 0;
     deepest = 0;
-    it: fs::recursive_directory_iterator = (root);
+    it := fs::recursive_directory_iterator(root);
     for it do (entry) {
         if entry.is_directory() { dirs++; }
         else if entry.is_regular_file() {

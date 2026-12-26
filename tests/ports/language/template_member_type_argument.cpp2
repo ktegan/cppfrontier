@@ -21,15 +21,15 @@ g: <T> (x: std::vector<traits<T>::value_type>) -> std::vector<traits<T>::value_t
     c: std::array<int, ctraits<T>::n> = ();
     d: std::vector<type ctraits<T>::value_type> = ();
     e: std::optional<traits<T>::inner> = ();
-    p: std::vector<traits<T>::tmpl<int>> = (1);
-    q: std::vector<traits<T>::box<T>> = (2);
+    p: std::vector<traits<T>::tmpl<int>> = std::vector<traits<T>::tmpl<int>>(1);
+    q: std::vector<traits<T>::box<T>> = std::vector<traits<T>::box<T>>(2);
     l := :(y: std::vector<traits<T>::value_type>) -> size_t = y.size();
     std::cout << a.size() << b.size() << c.size() << d.size() << e.has_value() << l(x)
               << p.size() << q.size() << "\n";
     return b;
 }
 h: <T, U: type = std::vector<traits<T>::value_type>> () -> size_t = {
-    u: U = (1);
+    u: U = (1,);
     return u.size();
 }
 k: <T> type = {

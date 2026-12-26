@@ -195,7 +195,7 @@ struct inspect_alternative final {
 // each of which a valid pattern names or makes `_`.
 [[nodiscard]] auto is_tuple_pattern(const expression& node) -> bool;
 
-// Whether `node` is a list `()`, `(a, b)` or an expansion `(xs...)` or
+// Whether `node` is a list `()`, `(x,)`, `(a, b)` or an expansion `(xs...)` or
 // `(xs + 1 ...)`; `(x)` is grouping.
 [[nodiscard]] auto is_list_group(const std::vector<expression_token>& tokens,
                                  const expression& node) -> bool;
@@ -291,8 +291,8 @@ struct type_operand_use final {
 // Whether the token `token` of `text` is inside an operand of a fold expression.
 [[nodiscard]] auto in_fold(const expression_text& text, std::size_t token) -> bool;
 
-// The list `(a, b, ...)` of two or more items that is all of `text` apart
-// from trailing `;`s, or null; `(x)` and `(x,)` are grouping.
+// The list `(a, b, ...)` or `(x,)` that is all of `text` apart from trailing
+// `;`s, or null; `(x)` is grouping.
 [[nodiscard]] auto whole_list(const expression_text& text) -> const expression*;
 
 // The root tokens that are part of no parsed expression, other than a leading

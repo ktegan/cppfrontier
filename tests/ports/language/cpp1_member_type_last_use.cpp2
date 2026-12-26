@@ -31,13 +31,13 @@ main: () = {
     std::cout << "word " << word << "\n";
 
     s: std::string = "a viewed string long enough to live on the heap";
-    c: cursor = (s);
+    c: cursor = (s,);
     v := c.view.substr(2, 6);
     take_text(s);
     std::cout << "view " << v << "\n";
 
     t: std::string = "a pointed string long enough to live on the heap";
-    p: pointer = (t&);
+    p: pointer = (t&,);
     at := p.at;
     take_text(t);
     std::cout << "at " << at*.substr(2, 7) << "\n";

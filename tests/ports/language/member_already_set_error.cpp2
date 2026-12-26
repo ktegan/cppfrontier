@@ -27,7 +27,7 @@ handle: type = {
     }
     operator=: (inout this, k: std::string) = {
         v = id + 1;
-        f := :() = { std::cout << name; };
+        f := :() = { std::cout << this.name; };
         f();
         id = 3;
     }

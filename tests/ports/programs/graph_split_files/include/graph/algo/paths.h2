@@ -10,7 +10,7 @@ path: @struct <K, W> type = {
 }
 
 bfs_order: <K, W> (g: digraph<K, W>, start: K) -> std::vector<K> = {
-    seen: std::set<K> = (start);
+    seen: std::set<K> = (start,);
     order: std::vector<K> = ();
     todo: std::queue<K> = ();
     todo.push(start);

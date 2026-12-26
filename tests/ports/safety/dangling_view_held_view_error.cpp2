@@ -19,7 +19,7 @@ main: () = {
     c: std::any = std::string_view(mk());
     h: holder = std::string_view(mk());
     s: std::string = mk().c_str();
-    t: text = std::string_view(mk());
+    t: text = text(std::string_view(mk()));
     o: std::optional<std::string> = mk().data();
     v: std::variant<std::string, int> = mk().c_str();
     std::cout << std::get<1>(a) << std::get<1>(b) << std::any_cast<std::string_view>(c) << h.view << s << t << o.value() << std::get<0>(v) << "\n";

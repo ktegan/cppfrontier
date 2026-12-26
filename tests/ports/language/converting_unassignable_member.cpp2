@@ -44,7 +44,7 @@ guarded: type = {
 flagged: type = {
     f: std::atomic_flag = ();
     o: std::once_flag = ();
-    s: std::binary_semaphore = (0);
+    s: std::binary_semaphore = std::binary_semaphore(0);
     counts: std::array<std::atomic<int>, 2> = ();
     public n: int = 0;
     operator=: (out this, x: int) = { n = x; }

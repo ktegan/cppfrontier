@@ -9,7 +9,7 @@ take: (copy s: std::string) -> std::size_t = s.size();
 elem: (inout v: std::vector<std::string_view>) -> forward std::string_view = v[0];
 main: () = {
     s: std::string = "a string assigned through a forwarded element";
-    views: std::vector<std::string_view> = (1);
+    views: std::vector<std::string_view> = std::vector<std::string_view>(1);
     elem(views) = s;
     ns := take(s);
     std::cout << ns << " [" << views[0] << "]\n";

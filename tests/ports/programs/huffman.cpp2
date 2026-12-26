@@ -45,7 +45,7 @@ build: (freq: std::map<char, int>) -> std::shared_ptr<node> = {
         if a*.weight != b*.weight { return a*.weight > b*.weight; }
         return a*.symbol > b*.symbol;
     };
-    pq: std::priority_queue<std::shared_ptr<node>, std::vector<std::shared_ptr<node>>, decltype(heavier)> = (heavier);
+    pq := std::priority_queue<std::shared_ptr<node>, std::vector<std::shared_ptr<node>>, decltype(heavier)>(heavier);
     for freq do (entry) {
         pq.push(std::make_shared<node>(entry.first, entry.second));
     }

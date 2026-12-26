@@ -28,9 +28,10 @@ event: type = {
 
     operator=: (out this, t: i64, k: event_kind, p: payload) = {
         time = t;
-        seq = next_sequence++;
+        seq = next_sequence + 1;
         kind = k;
         data = p;
+        next_sequence++;
     }
     operator=: (out this, that) = {
         time = that.time;
@@ -57,7 +58,7 @@ later: (a: event, b: event) -> bool = {
 handler: type == std::function<(inout q: queue, e: event) -> void>;
 
 queue: type = {
-    pending: std::priority_queue<event, std::vector<event>, *decltype(later)> = (later&);
+    pending: std::priority_queue<event, std::vector<event>, *decltype(later)> = std::priority_queue<event, std::vector<event>, *decltype(later)>(later&);
     handlers: std::map<event_kind, std::vector<handler>> = ();
     public now: i64 = 0;
     public dispatched: int = 0;
@@ -94,10 +95,15 @@ tick_payload: (n: int) -> payload = { p: payload = (); p.set_count(n); return p;
 text_payload: (s: std::string) -> payload = { p: payload = (); p.set_text(s); return p; }
 key_payload: (c: char) -> payload = { p: payload = (); p.set_letter(c); return p; }
 
+type_key: (inout q: queue, inout delay: i64, c: char) = {
+    delay++;
+    q.post(delay, event_kind::key, key_payload(c));
+}
+
 // Posts one key event per letter, one time unit apart.
 type_keys: <Cs...: type> (inout q: queue, cs...: Cs) = {
     delay: i64 = 1;
-    (q.post(delay++, event_kind::key, key_payload(cs)), ...);
+    (type_key(q, delay, cs), ...);
 }
 
 }

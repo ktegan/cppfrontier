@@ -426,16 +426,16 @@ struct char_token final : regex_token {
         for (auto& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         const auto name = ctx.gen_temp();
         const auto size = std::to_string(token.size());
-        const auto array = ": std::array<char, " + std::to_string(token.size() + 1) + "> = ";
+        const auto array = ": std::array<char, " + std::to_string(token.size() + 1) + "> = (";
         auto test = std::string{};
         if (ignore_case && lower != upper) {
-            ctx.add(name + "_lower" + array + string_literal(lower) + ";");
-            ctx.add(name + "_upper" + array + string_literal(upper) + ";");
+            ctx.add(name + "_lower" + array + string_literal(lower) + ",);");
+            ctx.add(name + "_upper" + array + string_literal(upper) + ",);");
             test = "!(" + name + "_lower[__cpp2_i] == __cpp2_r.pos[__cpp2_i] || " + name +
                 "_upper[__cpp2_i] == __cpp2_r.pos[__cpp2_i])";
         }
         else {
-            ctx.add(name + array + string_literal(token) + ";");
+            ctx.add(name + array + string_literal(token) + ",);");
             test = name + "[__cpp2_i] != __cpp2_r.pos[__cpp2_i]";
         }
         ctx.add("if std::distance(__cpp2_r.pos, __cpp2_ctx.end) < " + size + " {");

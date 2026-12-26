@@ -136,7 +136,7 @@ machine: type = {
             else if action == 2 { builtins[tok](this); }
             else {
                 v: i64 = 0;
-                ss: std::istringstream = (tok);
+                ss := std::istringstream(tok);
                 if !(ss >> v) { throw(stack_error("unknown word " + tok)); }
                 push(v);
             }
@@ -146,7 +146,7 @@ machine: type = {
 
     interpret: (inout this, line: std::string) -> std::string = {
         toks: std::vector<std::string> = ();
-        ss: std::istringstream = (line);
+        ss := std::istringstream(line);
         t: std::string = ();
         while ss >> t { toks.push_back(t); }
         out = "";

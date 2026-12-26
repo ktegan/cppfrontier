@@ -40,7 +40,7 @@ reversed: <N: std::size_t> (s: std::string_view) -> std::array<char, N> == {
 
 // constexpr std::string (C++20): built and destroyed during evaluation.
 shout_length: (s: std::string_view) -> std::size_t == {
-    t: std::string = s;
+    t: std::string = std::string(s);
     t += "!!!";
     return t.size();
 }

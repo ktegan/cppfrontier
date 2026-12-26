@@ -17,7 +17,7 @@ split: (s: std::string_view, delims: std::string_view) -> std::vector<std::strin
 }
 
 lower: (s: std::string_view) -> std::string = {
-    r: std::string = s;
+    r := std::string(s);
     for r do (inout c) { c = unchecked_narrow<char>(std::tolower(c as u8)); }
     return r;
 }
@@ -70,7 +70,7 @@ trie: type = {
 }
 
 rot: (s: std::string_view, k: int) -> std::string = {
-    r: std::string = s;
+    r := std::string(s);
     std::ranges::transform(r, r.begin(), :(c: char) -> char = {
         if c >= 'a' && c <= 'z' { return unchecked_narrow<char>('a' + (c - 'a' + k$) % 26); }
         if c >= 'A' && c <= 'Z' { return unchecked_narrow<char>('A' + (c - 'A' + k$) % 26); }

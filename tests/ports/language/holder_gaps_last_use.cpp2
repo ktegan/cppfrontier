@@ -56,7 +56,7 @@ main: () = {
     k4 := take(s5);
     std::cout << r.v << " " << k4 << "\n";
     s6: std::string = "the sixth string, longer than a small buffer";
-    i: outer::inner = (s6);
+    i: outer::inner = (s6,);
     k5 := take(s6);
     std::cout << i.v << " " << k5 << "\n";
     s7: std::string = "the seventh string, longer than a small buffer";

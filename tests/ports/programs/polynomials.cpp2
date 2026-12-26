@@ -175,7 +175,7 @@ gcd: <C: type> (a: poly<C>, b: poly<C>) -> poly<C> = {
     }
     // make it monic
     if !x.is_zero() {
-        x = x * poly<C>(:std::vector<C> = (C(1) / x.lead()));
+        x = x * poly<C>(:std::vector<C> = (C(1) / x.lead(),));
     }
     return x;
 }

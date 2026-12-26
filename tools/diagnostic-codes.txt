@@ -175,6 +175,7 @@ expected-try-body a `try` without a braced body
 experiment-form a declaration, expression or type of an experiment that is not enabled
 experiment-operator an operator of an experiment that is not enabled
 experiment-statement a statement of an experiment that is not enabled
+explicit-initializer (Clang) one value of a Cpp1 type that only an `explicit` constructor, a list or an aggregate takes
 expression-body-return `return` in a single-expression function body
 fold-operand a binary expression as an unparenthesized fold operand
 fold-parentheses a fold expression without its parentheses
@@ -215,6 +216,7 @@ include-not-found an included Cpp2 header that is not found
 incompatible-comparison (Clang) a comparison of values of incompatible types
 incomplete-expression an expression missing an operand
 increment-parameters an `operator++` or `operator--` without a single `inout` parameter
+increment-value `x++` or `x--` used as a value
 initialization-branch-mismatch a local initialized on one branch of an `if` but not the other
 initialization-in-loop a local initialized where a loop's next iteration would initialize it again, or in a comprehension body
 initialization-order locals initialized out of declaration order
@@ -347,6 +349,7 @@ newtype-member-name a member named `value` in a type whose metafunction generate
 newtype-underlying-type a @newtype or @quantity argument that is not a type a data member, a type alias and an `in` parameter can have
 newtype-without-underlying-type a @newtype or @quantity without its underlying type
 next-clause-list a second `next` clause on one loop, `next i++ next j++`
+no-assignment (Clang) an assignment of a value that no `=` of the object's type takes [LANGUAGE.md#initialization]
 no-conversion (Clang) an initialization from a type that does not convert to the object's type
 no-declaration-order declarations whose needs no order meets, or a declaration that evaluates what its incomplete type defines later
 no-member (Clang) a member access that names no member of the type
@@ -532,9 +535,10 @@ unmatched-open-parenthesis a `(` without a matching `)`
 unmatched-preprocessor an unmatched `#if`, `#else` or `#endif`
 unnamed-out-parameter an unnamed `out` parameter
 unparenthesized-contract a contract condition without parentheses
+unqualified-member a member named in a function expression without `this.` or `$`
 unreachable-alternative an inspect alternative that an earlier one always chooses first
+unread-capture (Clang) a capture `x$` that the function expression only changes
 unsafe-scope an unsafe block outside a function body
-unsequenced-increment a local incremented and used again unsequenced in one expression
 unsupported-capture a `$` capture in a string interpolation outside a function expression or postcondition
 unsupported-metaclass an unknown metafunction, or one of an experiment that is not enabled
 unsupported-named-return a function expression with named return values

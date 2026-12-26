@@ -60,7 +60,7 @@ N: namespace = {
             p := o;
             q := A::make();
             arr: std::array<A::t, 2> = ();
-            vs: std::vector<A::t> = (A::t());
+            vs: std::vector<A::t> = (A::t(),);
             r := 0;
             for vs do (x) r += x.show();
             return p.show() + q.show() + arr[0].show() + vs[0].show() + r;

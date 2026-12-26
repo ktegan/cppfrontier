@@ -1,7 +1,6 @@
 // Source: LANGUAGE.md "Constructors are explicit": `v = ()` assigns the
-// default value of the target's type, and `v = (x)` is
-// `cpp2::impl::assign_one(v, x)`, for every target, also an element that a
-// proxy refers to, as `std::vector<bool>`'s and `std::bitset`'s, which has
+// default value of the target's type, and `v = (x)` is `v = x`, for every
+// target, also an element that a proxy refers to, as `std::vector<bool>`'s and `std::bitset`'s, which has
 // no default value of its own, so `()` assigns what `{}` converts to.
 #include <bitset>
 reset: <T> (inout x: T) = { x = (); }

@@ -55,7 +55,7 @@ main: () = {
     std::cout << vd[0] << "\n";
 
     e: std::string = "a string long enough to live on the heap e";
-    ve: std::vector<std::string_view> = (std::string_view());
+    ve: std::vector<std::string_view> = (std::string_view(),);
     for ve do (inout x) { x = e; }
     take(e);
     std::cout << ve[0] << "\n";

@@ -18,7 +18,7 @@ box: @copyable type = {
     whole: (inout this) -> int = {
         g := :() -> int = {
             h := :() -> int = this$.val;
-            val = 10;
+            this.val = 10;
             return h();
         };
         return g();
@@ -26,7 +26,7 @@ box: @copyable type = {
     pointer: (inout this) -> int = {
         g := :() -> int = {
             h := :() -> int = (this&)$*.val;
-            val = 20;
+            this.val = 20;
             return h();
         };
         return g();

@@ -41,7 +41,7 @@ main: () = {
     nc := take(c);
     std::cout << nc << " [" << v[0].text << "]\n";
     f: std::string = "a string long enough to live on the heap f";
-    m: named = (f);
+    m: named = (f,);
     nf := take(f);
     std::cout << nf << " [" << m.name << "]\n";
     g: std::string = "a string long enough to live on the heap g";
@@ -49,7 +49,7 @@ main: () = {
     ng := take(g);
     std::cout << ng << " [" << tail << "]\n";
     h: std::string = "a string long enough to live on the heap h";
-    i: box::inner = (h);
+    i: box::inner = (h,);
     nh := take(h);
     std::cout << nh << " [" << i.name << "]\n";
     d: std::string = "a string long enough to live on the heap d";

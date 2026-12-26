@@ -34,9 +34,9 @@ throw_violation: (msg: * const char, copy _: std::source_location) = {
 
 main: () = {
     cpp2::type_safety.set_handler(throw_violation&);
-    a: Money = (500);
-    b: Money = (200);
-    z: Money = (0);
+    a: Money = (500,);
+    b: Money = (200,);
+    z: Money = (0,);
     h: Half = ();
     std::cout << (a / b).cents << " " << (a % b) << " " << (a % z) << " " << (h / 0) << " " << (5 / none) << "\n";
     at: std::atomic<int> = 0;
@@ -52,8 +52,8 @@ main: () = {
     catch (e: std::runtime_error) {
         std::cout << e.what() << "\n";
     }
-    r: Ratio = (3);
-    s: Ratio = (0);
+    r: Ratio = (3,);
+    s: Ratio = (0,);
     w: W = ();
     i := 7;
     r /= s;

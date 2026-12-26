@@ -6,12 +6,12 @@
 // reference reads.
 take: (copy v: std::vector<std::string>) -> int = v.ssize();
 main: () = {
-    v: std::vector<std::string> = ("a string long enough to live on the heap v");
+    v: std::vector<std::string> = ("a string long enough to live on the heap v",);
     r: std::vector<std::string>::reference = v[0];
     n := take(v);
     std::cout << n << " " << r << "\n";
 
-    w: std::vector<std::string> = ("a string long enough to live on the heap w");
+    w: std::vector<std::string> = ("a string long enough to live on the heap w",);
     c: std::vector<std::string>::const_reference = w.front();
     m := take(w);
     std::cout << m << " " << c << "\n";

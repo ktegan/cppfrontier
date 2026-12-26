@@ -2411,37 +2411,6 @@ struct braced_reference
 template<typename T>
 using braced_constant = std::conditional_t<std::is_reference_v<T>, braced_reference<T>, T>;
 
-//  Assigns one value `m = (x)`: `m = x` when `x` is an `M` or of a class
-//  derived from `M`, as `braced<M>(x)` copies it, since `m = {x}` would take
-//  such an `x` as an initializer_list's one element; else `m = {x}`, which
-//  rejects narrowing; else, for an `x` not of arithmetic type, `m = x`, as
-//  for an assignment template; else `m = M{x}`, which may call an explicit
-//  constructor, as `m: M = (x)` does. `m` may be a proxy such as
-//  std::vector<bool>'s element
-//
-template<typename T, typename X>
-constexpr auto assign_one(T&& m, X&& x) -> void
-{
-    using M = std::remove_cvref_t<T>;
-    if constexpr (std::is_same_v<std::remove_cvref_t<X>, M> ||
-                  std::is_base_of_v<M, std::remove_cvref_t<X>>) {
-        m = CPP2_FORWARD(x);
-    }
-    else if constexpr (requires { m = {CPP2_FORWARD(x)}; }) {
-        m = {CPP2_FORWARD(x)};
-    }
-    else if constexpr (!std::is_arithmetic_v<std::remove_cvref_t<X>> &&
-                       requires { m = CPP2_FORWARD(x); }) {
-        m = CPP2_FORWARD(x);
-    }
-    else if constexpr (requires { M{CPP2_FORWARD(x)}; }) {
-        m = M{CPP2_FORWARD(x)};
-    }
-    else {
-        m = {CPP2_FORWARD(x)};
-    }
-}
-
 //  Assigns the default value `m = ()`: `m = M{}`, rather than what `{}`
 //  converts to, else `m = {}`, for a proxy such as std::vector<bool>'s
 //  element, which has no default value of its own

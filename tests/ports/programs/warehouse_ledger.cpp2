@@ -64,7 +64,7 @@ sku: @value type = {
     public number: int = 0;
 
     operator=: (out this, cat: std::string_view, n: int) = {
-        category = cat;
+        category = std::string(cat);
         number = n;
     }
 

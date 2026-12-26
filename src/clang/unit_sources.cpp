@@ -31,6 +31,13 @@ auto unit_sources::found(std::uint32_t file) const -> FileID {
     return {};
 }
 
+auto unit_sources::range_at(SourceLocation location) -> const lowered_range* {
+    const auto [file, offset] = sources_.getDecomposedExpansionLoc(location);
+    const auto index = file_of(file);
+    if (!index) return nullptr;
+    return (*index == 0 ? lowered_.main : lowered_.headers[*index - 1]).innermost(offset);
+}
+
 unit_offsets::unit_offsets(const SourceManager& sources, const lowered_unit& lowered)
     : sources_{sources}, files_{sources, lowered} {
     auto base = static_cast<std::uint32_t>(lowered.main.text.size());

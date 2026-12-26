@@ -180,7 +180,7 @@ converter: type = {
     }
 
     convert: (inout this, source: std::string) -> std::string = {
-        in: std::istringstream = (source);
+        in := std::istringstream(source);
         l: std::string = ();
         while std::getline(in, l) { line(l); }
         finish_block();

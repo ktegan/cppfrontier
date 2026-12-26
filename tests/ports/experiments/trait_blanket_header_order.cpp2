@@ -3,7 +3,7 @@
 // flags: -experiment=trait
 #include "trait_blanket_header.h2"
 Wrapper: @struct <T: Area> type = { t: T; }
-A: @struct type = { x: Wrapper<X> = (X()); y: Wrapper<std::deque<X>> = (:std::deque<X> = (X())); }
+A: @struct type = { x: Wrapper<X> = (X()); y: Wrapper<std::deque<X>> = (:std::deque<X> = (X(),)); }
 n: int == kind<std::deque<X>>();
 kind: <T> () -> int == { if constexpr Area<T> { return 1; } return 2; }
 Area_deque: @impl<Area, std::deque<T>> <T: Area> type = { area: (v: std::deque<T>) -> double = 1.0 + v[0].area(); }

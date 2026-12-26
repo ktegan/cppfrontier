@@ -7,14 +7,14 @@
 take: (copy s: std::string) -> std::size_t = s.size();
 main: () = {
     s: std::string = "astonishingly long first word, then the rest";
-    views: std::vector<std::string_view> = (1);
+    views: std::vector<std::string_view> = std::vector<std::string_view>(1);
     it := views.begin();
     it* = s;
     ns := take(s);
     std::cout << ns << " [" << views[0] << "]\n";
 
     t: std::string = "a sentence long enough to be on the heap";
-    v: std::vector<std::string_view> = (1);
+    v: std::vector<std::string_view> = std::vector<std::string_view>(1);
     std::next(v.begin(), 0)* = t;
     nt := take(t);
     std::cout << nt << " [" << v[0] << "]\n";

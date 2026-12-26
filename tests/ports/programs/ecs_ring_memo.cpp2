@@ -223,7 +223,7 @@ main: () -> int = {
     applied: std::atomic<int> = 0;
     world_mtx: std::mutex = ();
     {
-        worker: std::jthread = (:() = {
+        worker := std::jthread(:() = {
             r := ring&$;
             wp := w&$;
             while true {
@@ -233,7 +233,7 @@ main: () -> int = {
                     continue;
                 }
                 if cmd*.kind == 2 { break; }
-                _: std::lock_guard<std::mutex> = (world_mtx&$*);
+                lock := std::lock_guard<std::mutex>(world_mtx&$*);
                 if cmd*.kind == 0 {
                     p := wp*.get<position>(cmd*.target);
                     if p != nullptr {

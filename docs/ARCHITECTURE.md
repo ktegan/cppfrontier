@@ -202,9 +202,7 @@ The project, its namespace, include paths and targets are named
   client of `flow::forward_analysis`) in each instantiation, which follows
   what each borrow and holder refers into and the invalidations of the
   callees Clang chose, and checks the pointers given to a parameter marked
-  `cpp2::takes_ownership` (`owned-borrow`) and the accesses to one object
-  in an expression that a `++` or `--` is unsequenced with
-  (`unsequenced-increment`), what a borrow depends on being a `loan`
+  `cpp2::takes_ownership` (`owned-borrow`), what a borrow depends on being a `loan`
   (`src/check/loan.*`), summarizing this program's Cpp2 functions from their
   bodies (a virtual one with the overriders the binder records when they
   are all known).
@@ -480,7 +478,7 @@ The project, its namespace, include paths and targets are named
 - `src/safety.cpp`: `analyze_safety`, which fills the plan, runs the rules on
   what each function returns and then those of one list that write nothing to
   the plan (`independent_rules`), and its flow analyses (`flow_analyses`):
-  initialization, every path returning a value and unsequenced increments,
+  initialization, every path returning a value and repeated `out` arguments,
   clients of `flow::forward_analysis`. Also `member_copy_checker`
   (`member-copied-not-moved`) and `check_recursive_construction`. The checks
   it runs are in `src/check/` (namespace `safety_detail`), each file with a

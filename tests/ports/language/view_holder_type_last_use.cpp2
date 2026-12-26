@@ -25,7 +25,7 @@ main: () = {
     std::cout << nc << " " << sc*.size() << " " << sc*[3] << "\n";
 
     d: std::string = "a third string longer than the buffer";
-    vd: std::vector<std::tuple<std::string_view>> = ((d));
+    vd: std::vector<std::tuple<std::string_view>> = ((d),);
     nd := take(d);
     std::cout << nd << " " << std::get<0>(vd[0]) << "\n";
 

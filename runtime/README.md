@@ -217,14 +217,7 @@ collected in `upstream.patch` for submission upstream, the rest in
 - `assign_braced(m, x)` sets a member from its default initializer of one
   value, `m: M = (x)`: `m = x` when `M` is assignable from `x`, else
   `m = M{x}`, so a generated assignment sets a `std::atomic<int> = (4)` and a
-  `std::chrono::seconds = (2)` member alike.
-- `assign_one(m, x)` assigns one value `m = (x)`: `m = x` when `x` is an
-  `M` or of a class derived from `M`, as `braced<M>(x)` copies it, so
-  `v = (w)` for a `std::vector<std::any>` `w` copies it rather than
-  assigning a one-element list; else `m = {x}` when it compiles, which
-  rejects narrowing; else `m = x` for an `x` not of arithmetic type, as for
-  an assignment template; else `m = M{x}`, which may call an explicit
-  constructor, as `m: M = (x)` does.
+  member of a Cpp2 type with an explicit constructor alike.
 - `braced<T>(x)` initializes a `T` from one value: `T(x)` when `x` is a `T`
   or of a class derived from `T`, else `T{x}`, so `x: std::vector<std::any> = v` copies `v` rather than
   making a one-element vector, while narrowing stays rejected and an explicit
@@ -405,7 +398,6 @@ collected in `upstream.patch` for submission upstream, the rest in
 - `assign_default(m)` assigns the default value `m = ()`: `m = M{}`, rather
   than what `{}` converts to, else `m = {}`, for a proxy such as
   `std::vector<bool>`'s element, which has no default value of its own.
-  `assign_one(m, x)` takes such a proxy too.
 - `deferred_init<T>` of a reference `T`, a local or named return value
   without an initializer whose type the translator cannot see is a
   reference, such as `decltype(v.front())`, is a static assertion that a

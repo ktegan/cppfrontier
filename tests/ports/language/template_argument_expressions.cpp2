@@ -39,7 +39,7 @@ main: () = {
     }
     std::cout << t.a.size() << " " << t.g(:std::array<int, 1 << 2> = ()).size() << " "
               << f(a).size() << " " << named().size() << " " << c.size() << "\n";
-    v: std::vector<std::array<int, 1 << 1>> = (2);
+    v: std::vector<std::array<int, 1 << 1>> = std::vector<std::array<int, 1 << 1>>(2);
     for v do (e: std::array<int, 1 << 1>) { std::cout << e.size(); }
     std::cout << "\n";
     z: al = ();

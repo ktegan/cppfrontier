@@ -51,7 +51,7 @@ tokenize: (src: std::string_view) -> std::vector<token> = {
         if std::isalpha(c as u8) != 0 || c == '_' {
             start := i;
             while i < src.size() && (std::isalnum(src[i] as u8) != 0 || src[i] == '_') { i++; }
-            word: std::string = src.substr(start, i - start);
+            word := std::string(src.substr(start, i - start));
             kind := token_kind::ident;
             if is_keyword(word) { kind = token_kind::keyword; }
             toks.push_back(token(kind, word, line));
@@ -74,7 +74,7 @@ tokenize: (src: std::string_view) -> std::vector<token> = {
             toks.push_back(token(token_kind::string_lit, s, line));
             continue;
         }
-        two: std::string = src.substr(i, 2);
+        two := std::string(src.substr(i, 2));
         if two == "==" || two == "!=" || two == "<=" || two == ">=" || two == "&&" || two == "||" {
             toks.push_back(token(token_kind::punct, two, line));
             i += 2;

@@ -189,6 +189,48 @@ auto check_pattern_name_writes(const ir_program& program, const scope_model& sco
     });
 }
 
+// `n++` and `n--` change `n` and are not values, as Cpp1's `n++` and `++n`
+// give different ones: each is a statement, an item of a `next` clause or
+// another expression whose value is discarded.
+auto check_increment_values(const ir_program& program, const scope_model& scopes,
+                            std::vector<diagnostic>& diagnostics) -> void {
+    const auto check = [&](const parsed_expression& parsed, source_span span, bool discarded) {
+        const auto walk = [&](const auto& self, const expression_text& text, const expression& node,
+                              bool unused) -> void {
+            using enum expression_kind;
+            const auto& tokens = text.tokens;
+            if (node.kind == literal) {
+                for (auto index = node.first; index < node.last; ++index) {
+                    if (tokens[index].kind != expression_token_kind::string) continue;
+                    for (const auto& nested : interpolated_texts(text, index)) self(self, nested, nested.root, false);
+                }
+            }
+            const auto changes = node.kind == postfix && (tokens[node.op].text == "++" || tokens[node.op].text == "--");
+            if (changes && !unused) {
+                const auto operand = typed_detail::written(text, node.children.front());
+                const auto change = operand + tokens[node.op].text;
+                diagnostics.push_back({"increment-value", diagnostic_severity::error,
+                    {typed_detail::token_at(text, node.first, span).begin,
+                     typed_detail::token_at(text, node.last - 1, span).end},
+                    "'" + change + "' is not a value - write '" + change + ";' as a statement and use '" + operand +
+                        "' after it for the new value, or before it for the old one"});
+            }
+            const auto unused_items = unused &&
+                (changes || node.kind == sequence || node.kind == group || (node.kind == fold && folds_comma(tokens, node)));
+            for (auto index = std::size_t{0}; index < node.children.size(); ++index) {
+                if (!compile_time_child(text, node, index)) self(self, text, node.children[index], unused_items);
+            }
+        };
+        walk(walk, parsed.tree(), parsed.tree().root, discarded);
+    };
+    visit_texts(program, scopes, [&](const parsed_expression& text, source_span span, scope_point, bool discarded) {
+        check(text, span, discarded);
+    });
+    for (const auto& function : program.function_expressions) {
+        for (const auto& capture : function.captures) check(capture.expression, {}, false);
+    }
+}
+
 namespace {
 
 // Whether the operand of `text` in tokens [first, after), possibly in
@@ -1201,8 +1243,19 @@ auto check_unmarked_out_arguments(const ir_program& program, const known_types& 
     });
 }
 
+// Whether `found`, which a name in a function expression finds, is a member
+// that needs the object of the member function that the expression is in.
+auto names_outer_member(const scope_model::entry& found, const scope_model& scopes) -> bool {
+    const auto* owner = scopes.enclosing_type(found.point());
+    return owner != nullptr && scopes.declared_in(found, *owner) &&
+        (found.kind == scope_model::entry_kind::function
+             ? scopes.overload_has_this(found)
+             : found.kind == scope_model::entry_kind::object && !found.is_static_or_alias);
+}
+
 // A name in a function expression, outside an unevaluated operand, that
-// finds a parameter or local of a function outside it, other than one under
+// finds a member of the object around it, which is written `this.x` or
+// `x$`, or a parameter or local of a function outside it, other than one under
 // initialization there, which the function expression cannot name without
 // capturing it: `y` in `:() = y + 1`, or the function `f` that such a local
 // holds in a UFCS call `x.f()` on an object that visibly has no member `f`.
@@ -1229,6 +1282,19 @@ auto check_uncaptured_names(const ir_program& program, const scope_model& scopes
                                 (value.function_name && bound->target != nullptr &&
                                  visibly_not_callable(*bound->target))
                         ? nullptr : bound->found;
+                    // check_object_names_in reports one in a data member's initializer.
+                    if (found != nullptr && !value.function_name &&
+                        !scopes.in_function_expression_outside_function(scopes.at(at)) &&
+                        names_outer_member(*found, scopes)) {
+                        const auto function = found->kind == scope_model::entry_kind::function;
+                        diagnostics.push_back({"unqualified-member", diagnostic_severity::error,
+                            mention_span(text, value, span),
+                            "'" + value.name() + "' is a member of the object that this function "
+                            "expression is in - write 'this." + value.name() + (function
+                                ? "'" : "' for the object's own, or '" + value.name() +
+                                      "$' for a copy")});
+                        return;
+                    }
                     if (found == nullptr || scopes.under_initialization(*found, scopes.at(at)) ||
                         !scopes.outside_function_expression(*found, scopes.at(at)) ||
                         !reported.insert(found).second) {

@@ -224,7 +224,7 @@ main: () -> int = {
     std::cout << "tracked live at end " << tracked_live << "\n";
 
     small: arena = (64);
-    v: std::vector<int, arena_allocator<int>> = (small&);
+    v := std::vector<int, arena_allocator<int>>(small&);
     (copy i := 1) while i <= 4 next i++ {
         v.push_back(i);
     }

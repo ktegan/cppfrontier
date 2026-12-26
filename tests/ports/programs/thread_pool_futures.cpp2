@@ -81,7 +81,7 @@ thread_pool: type = {
         while true {
             t: unique_task = ();
             {
-                lock: std::unique_lock<std::mutex> = (mtx);
+                lock := std::unique_lock<std::mutex>(mtx);
                 cv.wait(lock, :() -> bool = this&$*.stopping || !this&$*.queue.empty());
                 if queue.empty() { return; }
                 t = (move queue.front());
@@ -91,7 +91,7 @@ thread_pool: type = {
             t();
             _ = t;
             {
-                _: std::lock_guard<std::mutex> = (mtx);
+                lock := std::lock_guard<std::mutex>(mtx);
                 active--;
                 stats.completed++;
             }
@@ -104,7 +104,7 @@ thread_pool: type = {
         task := std::make_shared<std::packaged_task<R()>>(move f);
         fut := task*.get_future();
         {
-            _: std::lock_guard<std::mutex> = (mtx);
+            lock := std::lock_guard<std::mutex>(mtx);
             if stopping {
                 stats.rejected++;
                 return std::future<R>();
@@ -117,13 +117,13 @@ thread_pool: type = {
     }
 
     wait_idle: (inout this) = {
-        lock: std::unique_lock<std::mutex> = (mtx);
+        lock := std::unique_lock<std::mutex>(mtx);
         idle_cv.wait(lock, :() -> bool = this&$*.queue.empty() && this&$*.active == 0);
     }
 
     shutdown: (inout this) = {
         {
-            _: std::lock_guard<std::mutex> = (mtx);
+            lock := std::lock_guard<std::mutex>(mtx);
             if stopping { return; }
             stopping = true;
         }
@@ -134,7 +134,7 @@ thread_pool: type = {
     }
 
     get_stats: (inout this) -> pool_stats = {
-        _: std::lock_guard<std::mutex> = (mtx);
+        lock := std::lock_guard<std::mutex>(mtx);
         return stats;
     }
 }
@@ -178,19 +178,19 @@ task_group: type = {
                     fn();
                 }
                 catch (e: std::exception) {
-                    _: std::lock_guard<std::mutex> = (g*.err_mtx);
+                    lock := std::lock_guard<std::mutex>(g*.err_mtx);
                     if g*.first_error.empty() { g*.first_error = e.what(); }
                 }
             }
             if g*.pending.fetch_sub(1) == 1 {
-                _: std::lock_guard<std::mutex> = (g*.done_mtx);
+                lock := std::lock_guard<std::mutex>(g*.done_mtx);
                 g*.done_cv.notify_all();
             }
         });
     }
 
     wait: (inout this) -> std::optional<std::string> = {
-        lock: std::unique_lock<std::mutex> = (done_mtx);
+        lock := std::unique_lock<std::mutex>(done_mtx);
         done_cv.wait(lock, :() -> bool = this&$*.pending.load() == 0);
         if first_error.empty() { return std::nullopt; }
         return first_error;

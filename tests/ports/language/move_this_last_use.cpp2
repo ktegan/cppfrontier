@@ -76,7 +76,7 @@ box: type = {
         std::cout << "  a (a.name)$\n";
     }
     lambda_member: (move this) = {
-        show := :() = std::cout << "  show (a.name)$\n";
+        show := :() = std::cout << "  show (this.a.name)$\n";
         sink(a);
         show();
     }

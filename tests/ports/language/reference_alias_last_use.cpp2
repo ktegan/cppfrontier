@@ -3,7 +3,7 @@
 // forwards it and the element it refers to keeps its value. Upstream moves
 // it, emptying `v[0]`.
 main: () = {
-    v: std::vector<std::string> = ("hello");
+    v: std::vector<std::string> = ("hello",);
     r: std::vector<std::string>::reference = v[0];
     keep: std::string = r;
     std::cout << v[0] << " " << keep << "\n";

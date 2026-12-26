@@ -1490,7 +1490,8 @@ auto whole_list(const expression_text& text) -> const expression* {
     const auto& root = text.root.kind == expression_kind::sequence &&
             text.root.children.size() == 1
         ? text.root.children.front() : text.root;
-    if (root.kind != expression_kind::group || root.children.size() < 2 || root.first != 0) {
+    if (root.kind != expression_kind::group || root.children.empty() || root.first != 0 ||
+        (root.children.size() == 1 && text.tokens[root.children.front().last].text != ",")) {
         return nullptr;
     }
     for (auto index = root.last; index < text.tokens.size(); ++index) {
@@ -1547,9 +1548,10 @@ auto is_tuple_pattern(const expression& node) -> bool {
 auto is_list_group(const std::vector<expression_token>& tokens, const expression& node) -> bool {
     if (node.kind != expression_kind::group) return false;
     if (node.children.size() != 1) return true;
-    // An expansion ends its item, as in `(xs...)`, `(-xs...)` and `(xs + 1 ...)`.
+    // An expansion ends its item, as in `(xs...)`, `(-xs...)` and `(xs + 1 ...)`,
+    // and a comma follows the one item of a list `(x,)`.
     const auto& item = node.children.front();
-    return item.last > item.first && tokens[item.last - 1].text == "...";
+    return item.last > item.first && (tokens[item.last - 1].text == "..." || tokens[item.last].text == ",");
 }
 
 auto ungrouped(const std::vector<expression_token>& tokens, const expression& node)

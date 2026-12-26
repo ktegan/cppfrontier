@@ -30,7 +30,7 @@ main: () = {
     children.emplace_back(second);
     third := std::make_unique<node>(children[0].get(), "third");
     children[1] = third;
-    shared: std::vector<std::shared_ptr<node>> = (1);
+    shared: std::vector<std::shared_ptr<node>> = std::vector<std::shared_ptr<node>>(1);
     last := std::make_shared<node>(root&, "last");
     shared.front() = last;
     for children do (child) {

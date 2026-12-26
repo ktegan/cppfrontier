@@ -21,7 +21,7 @@ main: () = {
     a: std::string = "a string long enough to live on the heap a";
     n: size_t = 0;
     {
-        t: std::jthread = (:() = { nap(); n&$* = a&$*.size(); });
+        t: std::jthread = std::jthread(:() = { nap(); n&$* = a&$*.size(); });
         std::cout << "took " << take(a) << "\n";
     }
     std::cout << "thread saw " << n << "\n";
@@ -48,7 +48,7 @@ main: () = {
     d: std::string = "a string long enough to live on the heap d";
     k := d.size();
     {
-        t: std::jthread = (:() = { nap(); _ = k$; });
+        t: std::jthread = std::jthread(:() = { nap(); _ = k$; });
         std::cout << "took " << take(d) << "\n";
     }
 }

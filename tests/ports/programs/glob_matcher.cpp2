@@ -112,7 +112,7 @@ glob: namespace = {
         tokens: std::vector<token>;
 
         operator=: (out this, pattern: std::string_view) = {
-            source = pattern;
+            source = std::string(pattern);
             tokens = compile(pattern);
         }
 

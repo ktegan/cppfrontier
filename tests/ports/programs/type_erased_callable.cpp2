@@ -78,7 +78,8 @@ signal: <Args...: type> type = {
     operator=: (out this) = { }
 
     connect: (inout this, forward f: _) -> int = {
-        id := next_id++;
+        next_id++;
+        id := next_id;
         slots.push_back(:slot = (id, callable<void, Args...>(f)));
         return id;
     }

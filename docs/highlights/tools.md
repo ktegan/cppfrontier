@@ -28,7 +28,7 @@ works with GCC, and `-translate-only` skips Clang altogether, as cppfront does.
 greet: (name: std::string, times: int) = { _ = name; _ = times; }
 
 main: () = {
-    names: std::vector<std::string> = ("Ada");
+    names: std::vector<std::string> = ("Ada",);
     greet(3, names);
     count: int = names;
     std::cout << count;

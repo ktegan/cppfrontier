@@ -1,8 +1,8 @@
 // Source: types.md ("`member` by default means `this.member`") and
 // function expressions in functions.md.
 // Exercises: a function expression nested in another one in a member
-// function with `this`, which calls the type's member functions by name and
-// through `this`, and reads a data member. Each lambda captures `this`; upstream captures `[&]`
+// function with `this`, which calls the type's member functions through
+// `this`, and reads a data member. Each lambda captures `this`; upstream captures `[&]`
 // only in the outermost one.
 #include <iostream>
 #include <vector>
@@ -13,7 +13,7 @@ meter: type = {
     scale: (this, x: int) -> int = x * factor;
     twice: (this) -> int = {
         outer := :(n: int) -> int = {
-            inner := :(m: int) -> int = this.scale(m) + scale(1) + factor;
+            inner := :(m: int) -> int = this.scale(m) + this.scale(1) + this.factor;
             return inner(n) + 1;
         };
         return outer(2);

@@ -8,6 +8,7 @@
 #include <charconv>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -249,13 +250,14 @@ TEST_CASE("source maps agree with #line directives for the upstream corpus",
     auto line_counts = std::vector<std::uint32_t>{};
     for (const auto& entry : std::filesystem::directory_iterator{directory}) {
         const auto name = entry.path().filename().string();
-        // They use assignments as values and name a parameter in a function
-        // expression without capturing it, which cppfrontier rejects; the
-        // corpus check rewrites them (tools/upstream-rewrites.pl).
-        if (name == "pure2-last-use.cpp2" ||
-            name == "pure2-types-order-independence-and-nesting.cpp2") {
-            continue;
-        }
+        // They use assignments or `x++` as values or name a parameter in a
+        // function expression without capturing it, which cppfrontier rejects;
+        // the corpus check rewrites them (tools/upstream-rewrites.pl).
+        static const auto rewritten = std::set<std::string>{
+            "pure2-last-use.cpp2", "pure2-types-order-independence-and-nesting.cpp2",
+            "mixed-parameter-passing.cpp2", "mixed-parameter-passing-with-forward.cpp2",
+            "mixed-postfix-expression-custom-formatting.cpp2"};
+        if (rewritten.contains(name)) continue;
         if (entry.path().extension() != ".cpp2" || name.ends_with("-error.cpp2")) continue;
         const auto source = test_support::read_file(entry.path());
         line_counts.push_back(static_cast<std::uint32_t>(
@@ -805,7 +807,7 @@ TEST_CASE("a closer on a later line keeps its line", "[source-map][hunt]") {
         "    ] + v(11);\n"                      // 11
         "    d := xs[0\n"                       // 12
         "    ] + v(13);\n"                      // 13
-        "    e := (x,\n"                        // 14
+        "    e := (x\n"                         // 14
         "    ) + v(15);\n"                      // 15
         "    _ = a + b + c + d + e;\n"          // 16
         "}\n"};                                 // 17

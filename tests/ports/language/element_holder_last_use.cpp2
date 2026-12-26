@@ -9,11 +9,11 @@
 take: (copy s: std::string) -> std::size_t = s.size();
 main: () = {
     a: std::string = "a string long enough to live on the heap a";
-    va: std::vector<std::string_view> = (1);
+    va: std::vector<std::string_view> = std::vector<std::string_view>(1);
     va.at(0) = a;
     std::cout << take(a) << " [" << va[0] << "]\n";
     b: std::string = "a string long enough to live on the heap b";
-    vb: std::vector<std::string_view> = (2);
+    vb: std::vector<std::string_view> = std::vector<std::string_view>(2);
     vb.back() = b;
     std::cout << take(b) << " [" << vb[1] << "]\n";
     c: std::string = "a string long enough to live on the heap c";

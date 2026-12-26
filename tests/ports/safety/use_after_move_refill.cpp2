@@ -29,7 +29,7 @@ take: (move s: std::string) = { std::cout << s << "\n"; }
 drop: (move b: buffer) = { c := b; std::cout << c.text << "\n"; }
 
 main: () = {
-    input: std::istringstream = ("one\ntwo\n\nthree\n");
+    input: std::istringstream = std::istringstream("one\ntwo\n\nthree\n");
     for lines(input) do (line) { std::cout << line << "\n"; }
     std::cout << input.good() << "\n";
     s: std::string = "a";

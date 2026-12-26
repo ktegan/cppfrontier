@@ -8,8 +8,8 @@
 #include <vector>
 
 two: type = {
-    public a: std::vector<int> = (1);
-    public b: std::vector<int> = (2);
+    public a: std::vector<int> = (1,);
+    public b: std::vector<int> = (2,);
     grow_a: (inout this) = { a.push_back(3); }
 }
 

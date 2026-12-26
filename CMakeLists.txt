@@ -225,9 +225,9 @@ add_custom_target(cppfrontier-clang-pch ALL DEPENDS ${CPPFRONTIER_CLANG_PCH_FILE
 
 add_library(cppfrontier_clang STATIC src/clang/backend.cpp src/clang/binder.cpp src/clang/body_summary.cpp src/clang/clang_facts.cpp
   src/clang/decide.cpp src/clang/delete_through_base.cpp src/clang/oracle.cpp
-  src/clang/compile.cpp src/clang/declared_noexcept.cpp src/clang/diag.cpp src/clang/fact_interner.cpp src/clang/idioms.cpp src/clang/phrasing.cpp src/clang/preamble.cpp src/clang/session.cpp
+  src/clang/compile.cpp src/clang/declared_noexcept.cpp src/clang/diag.cpp src/clang/fact_interner.cpp src/clang/idioms.cpp src/clang/one_value_initializer.cpp src/clang/phrasing.cpp src/clang/preamble.cpp src/clang/session.cpp
   src/clang/trait_phrasing.cpp
-  src/clang/type_printer.cpp src/clang/type_shape.cpp src/clang/unknown_holder.cpp src/clang/unused_operator.cpp src/clang/unit_sources.cpp src/unit_check.cpp)
+  src/clang/type_printer.cpp src/clang/type_shape.cpp src/clang/unknown_holder.cpp src/clang/unread_capture.cpp src/clang/unused_operator.cpp src/clang/unit_sources.cpp src/unit_check.cpp)
 target_include_directories(cppfrontier_clang SYSTEM PRIVATE ${CLANG_INCLUDE_DIRS} ${LLVM_INCLUDE_DIRS})
 target_compile_options(cppfrontier_clang PRIVATE -fno-rtti)
 target_compile_definitions(cppfrontier_clang PRIVATE
@@ -486,7 +486,8 @@ add_test(NAME diagnostics-clang COMMAND cppfrontier-diagnostics-check ${CPPFRONT
 # and uses assignments as values ("Assignments as values"), and
 # pure2-types-order-independence-and-nesting names a parameter in a member
 # function's function expression without capturing it ("Out-of-line member
-# functions"), so they are rewritten first (tools/upstream-rewrites.pl).
+# functions"), and others use `x++` as a value ("Increments as values"), so
+# they are rewritten first (`REWRITTEN` in tools/common.sh).
 # With Clang, upstream's Clang results are the reference, and pure2-last-use
 # also fails to compile there as it does upstream.
 set(CPPFRONTIER_CORPUS_ENVIRONMENT
@@ -494,8 +495,7 @@ set(CPPFRONTIER_CORPUS_ENVIRONMENT
   "UPSTREAM=${CMAKE_CURRENT_SOURCE_DIR}/../cppfront"
   "CXX=${CMAKE_CXX_COMPILER}"
   "JOBS=4"
-  "PCH=${CPPFRONTIER_PCH_DIR}"
-  "REWRITTEN=pure2-last-use pure2-types-order-independence-and-nesting")
+  "PCH=${CPPFRONTIER_PCH_DIR}")
 # pure2-forward-return-diagnostics-error's `return i;` of a local `int` is a
 # by-value `-> forward _` return here (docs/UPSTREAM_DIFFERENCES.md), and
 # pure2-main-args's `args.argv[0]` is pointer arithmetic, an error of the typed

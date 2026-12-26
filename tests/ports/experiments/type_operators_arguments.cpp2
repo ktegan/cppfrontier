@@ -22,7 +22,7 @@ main: () = {
     std::cout << cell.index() << " " << cells.size() << " " << boxed*.index() << "\n";
     n := 3;
     p: std::vector<type int | *int> = (1, n&);
-    q: std::vector<type (*int) | long> = (n&);
+    q: std::vector<type (*int) | long> = (n&,);
     r := std::vector<type (int | long)>(2);
     s: std::array<int, sizeof(std::type_identity_t<type int | long>)> = ();
     t: int | *int = n&;

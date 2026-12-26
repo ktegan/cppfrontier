@@ -24,7 +24,7 @@ main: () = {
     std::cout << (c as int) << "\n";
     w := 8;
     c >>= w;
-    words: std::istringstream = ("7 9");
+    words: std::istringstream = std::istringstream("7 9");
     a := 0;
     b := 0;
     words >> a >> b;

@@ -25,18 +25,18 @@ queue: type = {
         ready.notify_one();
     }
     pop: (inout this) -> int = {
-        lock: std::unique_lock<std::mutex> = (mtx);
+        lock: std::unique_lock<std::mutex> = std::unique_lock<std::mutex>(mtx);
         n := count&;
         ready.wait(lock, :() -> bool = n$* > 0;);
         count--;
         return count;
     }
     owns: (inout this) -> bool = {
-        lock: std::unique_lock<std::mutex> = (mtx);
+        lock: std::unique_lock<std::mutex> = std::unique_lock<std::mutex>(mtx);
         return held(lock);
     }
     reads: (inout this) -> bool = {
-        (copy lock: std::shared_lock<std::shared_mutex> = (shared)) {
+        (copy lock: std::shared_lock<std::shared_mutex> = std::shared_lock<std::shared_mutex>(shared)) {
             return shared_held(lock);
         }
     }

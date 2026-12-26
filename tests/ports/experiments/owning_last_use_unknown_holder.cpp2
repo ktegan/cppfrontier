@@ -15,7 +15,7 @@ wrap: type = {
 }
 main: () = {
     s: std::string = "a string long enough to live on the heap s";
-    h: holder = (s.c_str());
+    h: holder = (s.c_str(),);
     take(s);
     std::cout << h.p << "\n";
     t: std::string = "a string long enough to live on the heap t";

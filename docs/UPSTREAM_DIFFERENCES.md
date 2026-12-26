@@ -521,14 +521,13 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   the comma operator (`inspect_list_value` port).
 - An `inspect` alternative's value initializes the result type as
   `:T = value` does, `T{value}` or `cpp2::impl::braced<T>(value)` (see
-  "Initialization"), so an explicit constructor is called and
-  narrowing is rejected, and a value that does not initialize it is a
+  "Initialization"), so the explicit constructor of a type written in Cpp2 is
+  called and narrowing is rejected, and a value that does not initialize it is a
   compile error (a `static_assert`). Only an alternative whose pattern
   cannot match the subject's type is left out in generic code, with its
-  guard. Upstream tests `std::is_convertible_v`, which rejects an explicit
-  constructor and a prvalue of a type that cannot be moved, and returns
+  guard. Upstream tests `std::is_convertible_v`, which rejects a prvalue of a type that cannot be moved, and returns
   `T{}`, which needs a default constructor, for an alternative whose value
-  fails it (`inspect_explicit_constructor`, `inspect_no_default_constructor` and
+  fails it (`inspect_no_default_constructor` and
   `inspect_narrowing_error` ports).
 - In an `inspect` alternative whose value is a function expression with an
   expression body, `is 1 = :(a) = a;`, the `;` ends the alternative too;
@@ -748,10 +747,11 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   virtual, so deleting a derived object through a base pointer skips the
   derived destructor, and its generated ones are `{ }`, which a constant
   evaluation cannot call (`implicit_virtual_destructor` port).
-- A typed `in` statement parameter whose initializer is a parenthesized list
-  constructs a `T const` object, so `(_: std::unique_lock = (m))` deduces its
-  template arguments (#1003); a typed `move` or `forward` one constructs a
-  `T` object from a list `()` or `(a, b)`, as a `copy` one does, and binds
+- A typed `in` statement parameter whose initializer is a list `()` or `(a, b)`
+  or a construction `T(args)` is a `T const` object, so
+  `(_: std::unique_lock = std::unique_lock(m))` deduces its
+  template arguments (#1003), and a typed `move` or `forward` one a
+  `T` object, as a `copy` one is; it binds
   one value `(x)` as `= x` does (`statement_parameter_constructs` port)
   (`statement_parameter_deduces_template` port).
 - `uint` is a Cpp2 fundamental type alias like `ushort` and `ulong`. Upstream
@@ -804,8 +804,8 @@ Upstream issue numbers (`#1436`) refer to the cppfront issue tracker.
   call to a template with such a signature is ambiguous
   (`chained_comparison_in_requires` port).
 - A data member declared before a base is constructed as any member is, so
-  it may be set from a list, `w = (x, 2);`, or by an explicit constructor,
-  `c = (x);`, in a constructor or its default initializer. Upstream
+  it may be set from a list, `w = (x, 2);`, or by the explicit
+  constructor of a type written in Cpp2, `c = (x);`, in a constructor or its default initializer. Upstream
   initializes its helper base as an aggregate from the value, which is too
   many initializers or no conversion (`member_before_base_from_list` port).
 - A type template may declare a data member before a base: its helper base
@@ -1283,6 +1283,20 @@ the Cpp1 compiler reports remains.
   `c = b = a`, also the statement `(r += ... += xs);`, which is allowed here,
   and, as a parse error, `if a = 3` (`assignment_argument_error`,
   `assignment_fold_statement` and `assignment_condition_error` ports).
+- `n++` and `n--` are not values: `a := n++`, `v[n++]`, `f(n++)` and
+  `return n++` are `increment-value`, and `n++; a := n;` is written instead.
+  Upstream accepts them and emits `++n`, so `a := n++` is the new value, where
+  Cpp1's is the old one, and `i++ + i++` is the undefined `++i + ++i`
+  (`increment_value_error` port).
+- One value, `x: T = v` or `x: T = (v)`, calls no `explicit` constructor of a
+  Cpp1 type, and is no list of one element: it is accepted where Cpp1 accepts
+  `T x = v;`, and else `explicit-initializer`, as `s: std::string = view`,
+  `v: std::vector<int> = 5` and `l: std::lock_guard<std::mutex> = (m)`. The
+  type is named to call one, `v := std::vector<int>(5)`. Upstream emits
+  `T x {v};`, which calls any constructor, so `v: std::vector<int> = 5` is one
+  element and `v: std::vector<std::string> = 5` is five
+  (`explicit_initializer_error` port). `(5,)` is a list of one element
+  in both, and `v = (5)` is one upstream only.
 - A comparison operator must return `bool`, and `operator<=>` one of the three
   `std::` ordering categories or a deduced type (`comparison-return-type`),
   read through the type aliases and namespace aliases declared here; a name
@@ -1584,10 +1598,6 @@ the Cpp1 compiler reports remains.
   So are `p + 1`, `p[1]` and `p++` for a local deduced from a string
   literal, `p := "abc"`, and `p = nullptr` is `pointer-null-assignment`;
   upstream accepts them (`string_literal_plus_integer_error` port).
-- `++` or `--` of a local that the same expression uses again where C++17
-  does not sequence the two, as `i++ + i++`, is `unsequenced-increment`;
-  upstream emits `++i + ++i`, which is undefined behavior
-  (`unsequenced_increments_error` port).
 - An assignment of an integer literal that the target's integer type
   cannot hold, as `x = 300` for a `u8 x`, `c = 256` for a `char c`, `b = 2` for a `bool b` or `x = -1` for a `std::size_t x`,
   or of a floating-point literal to an integer type, as `x = 2.5` for an
@@ -1798,7 +1808,7 @@ these differences.
   type other than its own, `h(v)` for `h: (z: std::span<int>)`, is not moved; upstream moves
   `v`, which does not convert to a `std::span<int>`
   (`view_parameter_argument` port). Nor is a name a standard lock is
-  constructed from, `std::unique_lock(m)` or `lk: std::lock_guard<M> = (m)`
+  constructed from, `std::unique_lock(m)` or `lk := std::lock_guard<M>(m)`
   for a template parameter `M`, which upstream forwards and no lock
   constructor takes (`dependent_lock_last_use` port).
 - No mention in the operand of a postfix `&`, `++` or `--` is moved, nor
@@ -2063,13 +2073,10 @@ these differences.
   `(x)` of such a type, a `decltype` type or a type parameter, also an
   enclosing type's, is
   `cpp2::impl::braced_constant<T>{x}`, which binds a reference to `x` and is
-  `T{x}` for another type, so it may call an explicit constructor, where
-  upstream's `return { x };` does not (`return_constant_reference` port). Upstream emits `auto w {v};` and
+  `T{x}` for another type (`return_constant_reference` port). Upstream emits `auto w {v};` and
   `T x {v};`, which for `v: std::vector<std::any>` make a one-element vector
-  holding `v`, a bug. An assignment `w = (v)` to any target is
-  `cpp2::impl::assign_one(w, v)`, `w = v` for such a `v` and `w = {v}`
-  otherwise (LANGUAGE.md "Constructors are `explicit`"), which upstream
-  emits as `w = {v};`, and `w = (a, b)` or `w = ()` is
+  holding `v`, a bug. An assignment `w = (v)` is
+  `w = v`, which upstream emits as `w = {v};`, and `w = (a, b)` or `w = ()` is
   `w = CPP2_TYPEOF(w){a, b}`, so `()` assigns the default value, where
   upstream's `w = {}` may assign what `{}` converts to. `unique.new<T>(v)`, `shared.new<T>(v)` and
   `new<T>(v)` construct `T(v)` from such a `v` for every `T`, where upstream's
@@ -2196,13 +2203,16 @@ these differences.
   `m = a, b` or `B::operator=(a, b)`. A member's declared initializer of
   one value `m: M = (x)` or `m: M = x` is assigned as `m = x` when `M` is
   assignable from `x`, else as `m = M{x}` (`cpp2::impl::assign_braced`), so a
-  `std::chrono::seconds = (2)` or `= 2` member, whose constructor is explicit, is
-  set, where upstream's `d = 2` does not compile. Elsewhere `v = (a, b)` and `v = ()`
+  member `m: M = 2` of a type written in Cpp2 without a converting assignment is
+  set, where upstream's `m = 2` does not compile. Elsewhere `v = (a, b)` and `v = ()`
   for `v: T` of a Cpp2 type assigned from itself, and to `this` in a member
   of one, are `v = T{a, b}` and `v = T{}`, where upstream writes
   `v = { a, b }` and `v = {}`, which a converting assignment such as
   `operator=: (inout this, n: int)` takes as `0` (`default_constructor_braces`,
   `assignment_member_list` and `assignment_empty_list` ports).
+- A capture that a function expression only changes, `:(x) = total$ += x`, is
+  `unread-capture`, since each change of the copy is lost; upstream accepts it,
+  and `total` keeps its value (`unread_capture_error` port).
 - A function expression with captures is `mutable` only when its body may
   change a capture (LANGUAGE.md, "Functions and parameters"), so one that
   only reads them can be called through an `in` parameter; upstream makes
@@ -2215,7 +2225,10 @@ these differences.
   it reads members and calls member functions by UFCS; a name in an
   unevaluated operand (`decltype`, `type_of`, `sizeof`, `alignof`,
   `noexcept`) does not count. One that names none captures nothing, which Clang's `-Wunused-lambda-capture` asks for. A local or parameter of the member function named
-  without `$` is `uncaptured-name`, as in any other function.
+  without `$` is `uncaptured-name`, as in any other function, and a member
+  named without `this.` or `$` is `unqualified-member`, since only a function
+  expression that names `this` refers to the object
+  (`unqualified_member_error` port).
   Upstream captures `[&]` in the outermost one, which captures such a name by
   reference, so a stored lambda then dangles, and nothing in nested ones
   (`nested_lambda_this` port). One in a data member's initializer has no
@@ -2309,7 +2322,7 @@ these differences.
   `std::vector<std::any>` base is not given `that` as its one element,
   where upstream's `B{that}` recurses, and the move functions generated
   from copy functions that write it move the base, as upstream's do
-  (`assignment_explicit_member` and `base_from_that` ports).
+  (`base_from_that` port).
 - A type of qualifiers alone omits the `_` wildcard, so `p: * = x&;` is
   `p: *_ = x&;` and `(copy x: const)` is `auto const x`, as upstream's
   objects. In a parameter upstream drops the qualifiers: `(copy x: const)` is

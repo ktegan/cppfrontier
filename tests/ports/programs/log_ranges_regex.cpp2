@@ -73,7 +73,7 @@ summarize: (text: std::string) -> summary = {
 }
 
 ip_report: (text: std::string) = {
-    re: std::regex = (R"((\d+)\.(\d+)\.(\d+)\.(\d+))");
+    re := std::regex(R"((\d+)\.(\d+)\.(\d+)\.(\d+))");
     counts: std::map<std::string, int> = ();
     it: std::sregex_iterator = (text.begin(), text.end(), re);
     end: std::sregex_iterator = ();

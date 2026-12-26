@@ -5,8 +5,7 @@
 // that `{}` gives a converting assignment from `int`; a list for a Cpp2 type
 // with no assignment from itself, such as one whose only `that` function is
 // the move constructor `(out this, move that)`, is braced for a converting
-// assignment, and `v = (x)` is `cpp2::impl::assign_one(v, x)`, which takes
-// a converting assignment. Upstream writes `v = { a, b }` and `v = {}`.
+// assignment, and `v = (x)` is `v = x`. Upstream writes `v = { a, b }` and `v = {}`.
 #include <iostream>
 #include <map>
 #include <vector>

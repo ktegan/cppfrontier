@@ -8,13 +8,13 @@
 take: (copy s: std::string) -> std::size_t = s.size();
 main: () = {
     s: std::string = "a string written through the iterator std::find returns";
-    views: std::vector<std::string_view> = (2);
+    views: std::vector<std::string_view> = std::vector<std::string_view>(2);
     std::find(views.begin(), views.end(), std::string_view())* = s;
     ns := take(s);
     std::cout << ns << " [" << views[0] << "]\n";
 
     t: std::string = "a string written through a max_element iterator";
-    more: std::vector<std::string_view> = (2);
+    more: std::vector<std::string_view> = std::vector<std::string_view>(2);
     it := std::ranges::max_element(more);
     it* = t;
     nt := take(t);

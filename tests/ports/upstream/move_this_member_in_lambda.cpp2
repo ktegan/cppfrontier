@@ -9,7 +9,7 @@ S: type = {
     s: std::string = "a string that is on the heap";
     operator=: (out this) = { }
     f: (move this) = {
-        g := :() -> std::string = s;
+        g := :() -> std::string = this.s;
         t := s;
         std::cout << t << "|" << g() << "\n";
     }

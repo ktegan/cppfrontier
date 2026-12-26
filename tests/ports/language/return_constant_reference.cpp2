@@ -3,10 +3,7 @@
 //   type parameter, also of an enclosing type, a `decltype` type or `cpp1_ref<T>`, as
 //   a reference to a constant object `N`, which GCC's `T{N}` would copy into a
 //   temporary that dangles. For another type it is `T{x}`, so a constant that fits
-//   narrows and an explicit constructor is called.
-// upstream: writes `return { x };`, which calls no explicit constructor.
-// upstream-cpp1-error: would use explicit constructor
-#include <chrono>
+//   narrows.
 #include <iostream>
 N: int == 5;
 one: <T> () -> T = (1);
@@ -25,6 +22,6 @@ main: () = {
               << (visible()& == N&) << (aliased()& == N&);
     h: Holder<cpp1_ref<const int>> = ();
     std::cout << (h.get()& == N&) << Holder<long>().get() << " ";
-    std::cout << one<double>() << named<double>() << half() << zero<std::chrono::seconds>().count()
+    std::cout << one<double>() << named<double>() << half() << zero<double>()
               << "\n";
 }

@@ -3,13 +3,13 @@
 // errors-from: clang
 // expect-error: (13,24): error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
 // expect-error: (13,32): error: [ - pointer arithmetic is illegal - use std::span or gsl::span instead
-// expect-error: (13,43): error: ++ - pointer arithmetic is illegal - use std::span or gsl::span instead
-// expect-error: (13,65): error: - - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: (13,44): error: - - pointer arithmetic is illegal - use std::span or gsl::span instead
+// expect-error: (13,67): error: - - pointer arithmetic is illegal - use std::span or gsl::span instead
 // expect-error: (14,36): error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
 main: () = {
     i := 1;
     p: *int = i&;
     q: *int = i&;
-    std::cout << "a (p + 1)$ (p[0])$ (\"(q++)$\")$ (p* - 1)$ (p - 1)$\n";
+    std::cout << "a (p + 1)$ (p[0])$ (\"(q - 1)$\")$ (p* - 1)$ (p - 1)$\n";
     l := :() -> std::string = "(p$ + 1)$ (p$*)$";
 }

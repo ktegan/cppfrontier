@@ -178,7 +178,7 @@ sep_by: <T, S> (p: parser<T>, sep: parser<S>) -> parser<std::vector<T>> = {
         first := p$(in_);
         if !first { return std::pair(std::vector<T>(), in_); }
         more := rest$(first*.second);
-        out: std::vector<T> = (first*.first);
+        out: std::vector<T> = (first*.first,);
         _ = out.insert(out.end(), more*.first.begin(), more*.first.end());
         return std::pair(out, more*.second);
     });

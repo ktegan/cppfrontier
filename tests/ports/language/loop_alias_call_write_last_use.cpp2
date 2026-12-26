@@ -14,13 +14,13 @@ holder: type = {
 put: (inout h: holder, s: std::string) = { h.v = s; }
 main: () = {
     s: std::string = "a string a loop's member call keeps a view of";
-    hs: std::vector<holder> = (2);
+    hs: std::vector<holder> = std::vector<holder>(2);
     for hs do (inout h) { h.set(s); }
     ns := take(s);
     std::cout << ns << " [" << hs[1].v << "]\n";
 
     t: std::string = "a string a loop's call keeps a view of";
-    more: std::vector<holder> = (1);
+    more: std::vector<holder> = std::vector<holder>(1);
     for more do (inout h) { put(h, t); }
     nt := take(t);
     std::cout << nt << " [" << more[0].v << "]\n";

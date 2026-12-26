@@ -21,7 +21,7 @@ task: @polymorphic_base type = {
     state_: task_state = task_state::ready;
     steps_: int = 0;
 
-    operator=: (out this, n: std::string_view) = { name_ = n; }
+    operator=: (out this, n: std::string_view) = { name_ = std::string(n); }
 
     name: (this) -> std::string = name_;
     state: (this) -> task_state = state_;
@@ -150,13 +150,14 @@ scheduler: type = {
     observers: std::vector<std::function<(s: task_state, n: std::string_view) -> void>> = ();
 
     operator=: (out this) = {
-        queue = (later&);
+        queue = std::priority_queue<entry, std::vector<entry>, decltype(later&)>(later&);
     }
 
     add: (inout this, forward t: std::unique_ptr<task>, at: clock_t) -> size_t = {
         tasks.push_back(move t);
         i := tasks.size() - 1;
-        queue.push(entry(at, seq++, i));
+        seq++;
+        queue.push(entry(at, seq, i));
         return i;
     }
 
@@ -196,7 +197,8 @@ scheduler: type = {
             }
             slices++;
             if t*.state() == task_state::ready || t*.state() == task_state::waiting {
-                queue.push(entry(next, seq++, e.index));
+                seq++;
+                queue.push(entry(next, seq, e.index));
             }
             else {
                 notify(t*);

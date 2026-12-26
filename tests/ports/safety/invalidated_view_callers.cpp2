@@ -30,8 +30,8 @@ main: () = {
     q := u[1]&;
     put_all(u);
     std::cout << q* << "\n";
-    a: std::vector<int> = (30);
-    b: std::vector<int> = (40);
+    a: std::vector<int> = (30,);
+    b: std::vector<int> = (40,);
     r := a[0]&;
     trade(a, b);
     std::cout << r* << " " << a[0] << " " << b[0] << "\n";

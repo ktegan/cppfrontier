@@ -187,6 +187,7 @@ that caused it.
 | `experiment-form` | a declaration, expression or type of an experiment that is not enabled | [experiments/checked-noexcept.md, Rules and diagnostics](experiments/checked-noexcept.md#rules-and-diagnostics) |
 | `experiment-operator` | an operator of an experiment that is not enabled | [EXPERIMENTS.md, Current experiments](EXPERIMENTS.md#current-experiments) |
 | `experiment-statement` | a statement of an experiment that is not enabled | [EXPERIMENTS.md, Current experiments](EXPERIMENTS.md#current-experiments) |
+| `explicit-initializer` | (Clang) one value of a Cpp1 type that only an `explicit` constructor, a list or an aggregate takes | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): `x: T = v` calls no `explicit` constructor of a Cpp1 type |
 | `expression-body-return` | `return` in a single-expression function body |  |
 | `fold-operand` | a binary expression as an unparenthesized fold operand | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): A fold has its own parentheses |
 | `fold-parentheses` | a fold expression without its parentheses | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): A fold has its own parentheses |
@@ -227,6 +228,7 @@ that caused it.
 | `incompatible-comparison` | (Clang) a comparison of values of incompatible types |  |
 | `incomplete-expression` | an expression missing an operand | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `operator->*` |
 | `increment-parameters` | an `operator++` or `operator--` without a single `inout` parameter | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `operator++` and `operator--` |
+| `increment-value` | `x++` or `x--` used as a value | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): `++` and `--` are statements |
 | `initialization-branch-mismatch` | a local initialized on one branch of an `if` but not the other | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Deferred initialization paths |
 | `initialization-in-loop` | a local initialized where a loop's next iteration would initialize it again, or in a comprehension body | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Initialization in a loop |
 | `initialization-order` | locals initialized out of declaration order | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): Initialization order |
@@ -359,6 +361,7 @@ that caused it.
 | `newtype-underlying-type` | a @newtype or @quantity argument that is not a type a data member, a type alias and an `in` parameter can have | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `newtype-without-underlying-type` | a @newtype or @quantity without its underlying type | [experiments/newtype.md, Accepted form](experiments/newtype.md#accepted-form) |
 | `next-clause-list` | a second `next` clause on one loop, `next i++ next j++` | [LANGUAGE.md, Statements](LANGUAGE.md#statements): A `next` clause is one expression or a list |
+| `no-assignment` | (Clang) an assignment of a value that no `=` of the object's type takes [LANGUAGE.md#initialization] | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): `x: T = v` calls no `explicit` constructor of a Cpp1 type |
 | `no-conversion` | (Clang) an initialization from a type that does not convert to the object's type |  |
 | `no-declaration-order` | declarations whose needs no order meets, or a declaration that evaluates what its incomplete type defines later | [LANGUAGE.md, Declarations](LANGUAGE.md#declarations): Namespace-scope objects |
 | `no-member` | (Clang) a member access that names no member of the type |  |
@@ -544,9 +547,10 @@ that caused it.
 | `unmatched-preprocessor` | an unmatched `#if`, `#else` or `#endif` |  |
 | `unnamed-out-parameter` | an unnamed `out` parameter | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Typed `out` parameters |
 | `unparenthesized-contract` | a contract condition without parentheses | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Contracts |
+| `unqualified-member` | a member named in a function expression without `this.` or `$` | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Function expressions in member functions |
 | `unreachable-alternative` | an inspect alternative that an earlier one always chooses first | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Unreachable alternatives |
+| `unread-capture` | (Clang) a capture `x$` that the function expression only changes | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): A capture that is only changed is an error |
 | `unsafe-scope` | an unsafe block outside a function body | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Unsafe blocks |
-| `unsequenced-increment` | a local incremented and used again unsequenced in one expression | [LANGUAGE.md, Safety checks](LANGUAGE.md#safety-checks): Unsequenced increments |
 | `unsupported-capture` | a `$` capture in a string interpolation outside a function expression or postcondition | [LANGUAGE.md, Expressions](LANGUAGE.md#expressions): Interpolation |
 | `unsupported-metaclass` | an unknown metafunction, or one of an experiment that is not enabled | [EXPERIMENTS.md, Using one](EXPERIMENTS.md#using-one) |
 | `unsupported-named-return` | a function expression with named return values | [LANGUAGE.md, Returns](LANGUAGE.md#returns): Named return values |

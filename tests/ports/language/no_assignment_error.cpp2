@@ -1,0 +1,23 @@
+// `x = v` and `x = (v)` call an `operator=` of the type of `x`, so they make no
+// new object with a constructor, which `x = T(v)` does.
+// cppfrontier: rejects each of the two marked lines.
+// flags: -include-std
+// errors-from: clang
+// expect-error: (20,7): error: the type of this object has no '=' that takes this value; to assign a new object that a constructor makes from it, name the type, as 'x = T(v)'; a list of one element is '(v,)'
+// expect-error: (21,7): error: the type of this object has no '=' that takes this value
+P: type = {
+    public n: int = 7;
+    operator=: (out this) = { }
+    operator=: (out this, x: int, y: int = 2) = { n = x + y; }
+    operator=: (out this, that) = { n = that.n; }
+}
+
+main: () = {
+    p: P = ();
+    v: std::vector<int> = ();
+    p = P(3);
+    v = (5,);
+    p = (3);
+    v = (5);
+    std::cout << p.n << v.size() << "\n";
+}

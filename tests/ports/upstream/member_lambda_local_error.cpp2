@@ -11,7 +11,7 @@ S: type = {
     operator=: (out this) = { }
     f: (this, n: int) -> std::function<() -> int> = {
         k := n + 1;
-        return :() -> int = k + x;
+        return :() -> int = k + this.x;
     }
 }
 main: () = { s: S = (); std::cout << s.f(1)() << "\n"; }

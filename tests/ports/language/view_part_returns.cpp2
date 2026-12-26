@@ -10,7 +10,7 @@ pointee: (p: * const std::string) -> std::string_view = p*;
 member: (x: rec) -> std::string_view = x.name;
 spanned: (s: std::span<const std::string>) -> std::string_view = s[1];
 viewed: (s: std::string) -> std::string_view = {
-    views: std::vector<std::string_view> = (s);
+    views: std::vector<std::string_view> = (s,);
     return views[0];
 }
 held: std::vector<std::string> = ("epsilon", "zeta");

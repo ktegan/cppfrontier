@@ -27,10 +27,12 @@ linear_scan: (ivs: std::vector<interval>, regs: int) -> allocation
                 victim := last*;
                 result.phys[cur.reg] = result.phys[victim.reg];
                 _ = result.phys.erase(victim.reg);
-                result.slots[victim.reg] = next_slot++;
+                next_slot++;
+                result.slots[victim.reg] = next_slot;
                 last* = cur;
             } else {
-                result.slots[cur.reg] = next_slot++;
+                next_slot++;
+                result.slots[cur.reg] = next_slot;
             }
             result.spills++;
         } else {

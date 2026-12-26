@@ -8,7 +8,7 @@ struct holder { const char* p; };
 take: (copy s: std::string) = std::cout << s.size() << "\n";
 main: () = {
     s: std::string = "a string long enough to live on the heap";
-    h: holder = (s.c_str());
+    h: holder = (s.c_str(),);
     take(copy s);
     std::cout << h.p << "\n";
 }

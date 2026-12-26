@@ -6,7 +6,8 @@
 half: (n: int, out r: int) = {
     if n % 2 == 0 { r = n / 2; return; }
     (copy i := 0) while true {
-        if i++ == 3 { throw(std::invalid_argument("odd")); }
+        i++;
+        if i == 3 { throw(std::invalid_argument("odd")); }
     }
 }
 root: (n: int) -> (r: int) = {

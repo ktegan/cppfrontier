@@ -902,23 +902,14 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   declared with a Cpp2 type `T`, or an alias of one, that has no assignment
   from itself (its `operator=`s take no `that`, other than a move
   constructor `(out this, move that)`) takes the braced list `v = {a, b}`
-  by a converting assignment. One value, `v = (x)`, is
-  `cpp2::impl::assign_one(v, x)`: `v = x` when `x` is of `v`'s type or of a
-  class derived from it, as `v: T = (x)` copies it (see "One
-  initializer"), else `v = {x}` when that compiles, which rejects
-  narrowing, else `v = x` for an `x` not of arithmetic type, as for an
-  assignment template, else `v = T{x}`, which may call an explicit
-  constructor, as `v: T = (x)` does; a constant `x` assigned to a target
-  not declared with a Cpp2 type is `v = {x}`, whose narrowing checks its
-  value. The same holds for a later assignment of a
-  deferred local or an `out` parameter.
+  by a converting assignment. One value, `v = (x)`, is `v = x`. The same
+  holds for a later assignment of a deferred local or an `out` parameter.
   A returned or default `(x)` is `T{x}` too, or `cpp2::impl::braced<T>(x)`
   (see "One initializer"). A type that may be a reference that it binds,
   `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, a `decltype` type
   or a returned type parameter (which `forward x: T` deduces as a
   reference), is `{x}` as a default, and returned it is
-  `cpp2::impl::braced<T>(x)`, which also calls an explicit constructor of a
-  type that it names, or `cpp2::impl::braced_constant<T>{x}` for a constant
+  `cpp2::impl::braced<T>(x)`, or `cpp2::impl::braced_constant<T>{x}` for a constant
   `x` (see "One initializer"), which binds a reference as `braced` does and
   is `T{x}` for another type, whose narrowing checks the constant's value.
   A data member of a type that may be a reference set from one value, by
@@ -1123,10 +1114,16 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `noexcept` where `throws` goes.
   Only a function has contracts or `throws`: an object with them,
   `x: int pre(c) = 1;`, is `signature-on-object`.
-- **Function expressions in member functions** capture `this` by reference
-  when they name `this` or a non-static member, or a name that a base not
-  declared here may declare; a local or parameter of
-  the member function needs `$`, as in any other function.
+- **Function expressions in member functions** name the object's members
+  through it, `this.limit`, or as a copy, `limit$`. A bare `limit` or
+  `scale(1)` that finds a member that needs `this`, also an inherited one, is
+  `unqualified-member`, so that a function expression that refers to the
+  object, and so must not outlive it, says so. A static member, and any name
+  in an unevaluated operand, needs no object. A member of a base that is not
+  declared here is not known to be one. A function expression that names
+  `this`, or a name that such a base may declare, captures `this` by
+  reference; a local or parameter of the member function needs `$`, as in
+  any other function.
 - **Function expressions.** A function expression begins where an
   expression can begin, also after `is`, `inspect`, `if constexpr`, a loop's
   `next`, a comprehension's `yield`, the `do (e)` of a braceless `for` body
@@ -1170,6 +1167,15 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   initializes): the function expression names only what it captures, `y$`
   and `f$(x$)`. A local under initialization, which the expression is part
   of, and a compile-time constant are not reported.
+- **A capture that is only changed is an error.** `total$` is a copy that the
+  function expression holds, so `:(x) = total$ += x` loses each change, which is
+  `unread-capture`; `total&$* += x` changes `total` itself. A capture that the
+  function expression also reads may change, as the
+  counter `:() -> int = { n$++; return n$; }`. The rule covers `=`, a compound
+  assignment, `++` and `--` as statements, on a capture of a fundamental,
+  enumeration or pointer type or a standard string or container of such, whose
+  assignment does nothing else. Only Clang knows a capture's type, so
+  `-translate-only` does not report it.
 - **A function expression is `mutable` only when its body changes a
   capture**, judged by overload resolution on a const capture, so one that
   only reads its captures can be called through an `in` parameter
@@ -1710,6 +1716,18 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   `y := (r += ... += xs);` is `chained-assignment`; as a statement it assigns
   to the operand of a unary fold and to the left operand of a binary fold,
   which are not moved from at their last use.
+- **`++` and `--` are statements.** `n++` and `n--` change `n` and are not
+  values, so nothing depends on whether they mean Cpp1's `++n` or `n++`,
+  which differ only in their value: `a := n++`, `v[n++]`, `f(n++)`,
+  `if n++ > 0`, `return n++`, `(n++)$` and `"(n++)$"` are `increment-value`.
+  Write `n++; a := n;` for the new value and `a := n; n++;` for the old one.
+  They are allowed where the value is discarded: as a statement or
+  `_ = n++;`, in a `next` clause (`next n++`, `next (i++, j--)`), in a
+  statement's fold `(xs++ , ...)`, as `n++--;`, and as the body of a function
+  that returns `void` or of an `operator=`. An expression body returns its
+  value otherwise, so write `:(inout x) = { x++; }`. An operand that is not
+  evaluated, as in `decltype(n++)` or a `requires`, is not checked. The same
+  holds for a class's `operator++`. Cpp1 lines of a mixed file are Cpp1.
 - **`>=` and `>>=` after `<`** in an expression are operators, never the close
   of a template argument list followed by `=`, so `f(a < b, c >= d)` is two comparisons and
   `std::is_same_v<int, int>>=0` is rejected; write `> =` or parenthesize.
@@ -2140,7 +2158,7 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   outside one, belongs to a function expression or a
   postcondition (its condition or message), and elsewhere is
   `unsupported-capture`. A `$` follows the postfix expression it captures
-  (`invalid-capture`), so `x++$` is `(x++)$`, incremented where the function
+  (`invalid-capture`), so `x~$` is `(x~)$`, evaluated where the function
   expression is written; the type-id after `is` or `as` is no expression, so
   `x is k$` is an error and `x is (k$)` captures `k`, as `x is (k)$` captures the
   value `(k)` (`is`, `as` and `inspect` are not called, nor, with their
@@ -2375,11 +2393,11 @@ changes to these rules in [EXPERIMENTS.md](EXPERIMENTS.md).
   (`assignment-condition`); the `=` of an unnamed object `:T = v` in it is
   the object's initializer, so `if b > :int = 0 { }` compares.
 - **`for (x) do`** iterates `x`, since `(x)` is grouping, so `for (1) do` is
-  not a range. A one-element range is `std::views::single(x)`.
-- **A `next` clause is one expression or a list** `next (e1, e2, ...)` of
-  two or more, whose items run in order as statements at the end of each
+  not a range. A range of one element is `for (x,) do`.
+- **A `next` clause is one expression or a list** `next (e1, e2, ...)`,
+  whose items run in order as statements at the end of each
   iteration of a `while`, `do` or range `for` loop, also after `continue`;
-  it is never a comma operator. `(x)` and `(x,)` are one expression. Each
+  it is never a comma operator. `(x)` is one expression. Each
   item is checked as a `next` clause of its own: one assignment, not a
   chain or a list. Only the whole clause may be a list, so
   `next (a, b) + 1` is `comma-operator`, and a second clause,
@@ -2481,7 +2499,7 @@ leaves open.
   `std::scoped_lock`), written, constructed as `std::scoped_lock(m)` or
   named through a type alias, whose scope is its purpose, so `cv.wait(lock, pred)` passes the lock,
   and a name such a lock is constructed from, `std::unique_lock(m)` or
-  `lk: std::lock_guard<M> = (m)`, which the lock refers to until its scope
+  `lk := std::lock_guard<M>(m)`, which the lock refers to until its scope
   ends, also of a template parameter's type, since no lock constructor takes
   an rvalue mutex ("Reference parameters": Clang decides it; `-translate-only`
   knows the lock types) (`dependent_lock_last_use` port);
@@ -3360,6 +3378,25 @@ leaves open.
 
 ## Initialization
 
+- **`x: T = v` calls no `explicit` constructor of a Cpp1 type.** `x: T = v`
+  and `x: T = (v)` mean the same, and for a `T` written in Cpp1 they are
+  accepted where Cpp1 accepts `T x = v;`. To call an `explicit` constructor,
+  name the type: `v := std::vector<std::string>(5)`, `x: T = T(v)`, or `m = M(v);`
+  for a member. So `s: std::string = view`,
+  `d: std::chrono::seconds = 10`, `l: std::lock_guard<std::mutex> = (m)`,
+  `b: bool = optional` and `c: some_enum_class = 1` are
+  `explicit-initializer`. So is one value that a `std::initializer_list`
+  constructor or an aggregate would take as its one element,
+  `v: std::vector<int> = 5`: a list of one element is written with a comma,
+  `(5,)`. The rule holds wherever one value initializes an object: a local, a member's
+  default initializer, a member initializer, a default argument, a returned
+  `(v)`, `:T = v` and a deferred local's first assignment. An assignment `x = v` or
+  `x = (v)` calls an `operator=` of the type, `no-assignment` when none takes `v`,
+  and `x = T(v)` calls a constructor. A list
+  `(a, b)` or `()` names the type's elements or arguments, so it may call any
+  constructor. A type written in Cpp2, or of the runtime (`cpp2::lazy`), says what `=` does by its
+  `operator=`, so `x: mytype = 5` calls its `(out this, n: int)`. Only Clang
+  knows a Cpp1 type's constructors, so `-translate-only` does not report it.
 - **One initializer.** An object initialized by one value `v` or `(v)` that
   already has its type is a copy or move of it, except for the Cpp1 types
   listed at the end of this rule. A deduced `w := v`,
@@ -3381,9 +3418,7 @@ leaves open.
   (`operator=: (out this, l: std::initializer_list<T>)`), a type template
   parameter other than one that a `forward` parameter deduces (as a
   reference), a `decltype` type, so `w: decltype(v) = v` copies `v`, or an
-  alias of one of these. An assignment `w = (v)` to any target is
-  `cpp2::impl::assign_one(w, v)`, which copies a `v` of `w`'s type (see
-  "Constructors are `explicit`"). A reference `T` (a Cpp1 alias
+  alias of one of these. An assignment `w = (v)` is `w = v`. A reference `T` (a Cpp1 alias
   template) binds only an lvalue there, as a temporary would not outlive the
   call; an rvalue reference binds an rvalue too. A `:T = v` or an inspect
   value of a `T` that may be a reference (`cpp1_ref<U>`, `cpp1_rvalue_ref<U>`,
@@ -3706,28 +3741,6 @@ leaves open.
   hold all of its type's values, as `i = n` for an `i64 n`, is not
   rejected by default; `-experiment=integer-narrowing` rejects it the same
   way ([experiments/integer-narrowing.md](experiments/integer-narrowing.md)).
-- **Unsequenced increments.** A local or parameter that is the whole
-  operand of `++` or `--` may not be used elsewhere in the same expression
-  unless C++17 sequences the two uses, as the initialization analysis
-  follows it (see "`out` arguments"): `i++ + i++`, `i-- * i` and
-  `f(i++, i)` are `unsequenced-increment`, since `++i + ++i` is undefined
-  behavior in Cpp1 and the order of a call's arguments is unspecified,
-  while `std::cout << i++ << i`, `v[i++] = i`, `i++ < n && v[i] > 0`,
-  separate statements and a `next` clause are accepted. A capture `i$` is
-  a use where its function expression is; a `++` in a string interpolation
-  is not checked. An object of scalar type reached otherwise is checked
-  too, as a typed check with `invalidated-view`'s borrows (off with
-  `-no-invalidated-view`), when the two accesses are certainly of it:
-  spelled the same by names, members, `*` and subscripts, as in
-  `s.x++ + s.x++` and `v[0]++ + v[0]`, or both the whole of one local of
-  scalar type, as the invalidated-view check finds what each refers into (its
-  name, or a dereference of a pointer that refers into that local and no
-  other object on any path to here, with what a callee's body or
-  borrow rule returns followed), as `p*++ + i` for `p := i&`.
-  `v[0]++ + v[1]` and `v[i]++ + v[j]` are
-  accepted, an argument bound to a reference parameter is not an access,
-  and a function expression's body and a string interpolation are not
-  compared with the expression around them.
 - **Division by zero.** A `/` or `%` is checked when its numerator, everything
   before the operator, and its denominator are integers, or convert to one:
   an enum, or a class such as `std::atomic<int>` or
@@ -3826,9 +3839,8 @@ leaves open.
   `own-initializer`, and Clang's warning of the same line is dropped where
   one of them reports it. Clang measures a compound `c <<= 9` of a `u8`
   against 8 bits, so that warning keeps Clang's text and code.
-  `-Wunsequenced` is not one: it also warns of a function expression's
-  captures `[_0 = --x, _1 = ~x]`, whose initializations are only in an
-  unspecified order (`unsequenced-increment` is the translator's check).
+  `-Wunsequenced` is not one: a `++` or `--` is never part of a larger
+  expression (`increment-value`).
   `-Wreturn-stack-address` is an `owned-address-return` warning where the
   translator's rule (Returns) does not report the return. On a Cpp1
   line of a mixed file they stay Clang's warnings.

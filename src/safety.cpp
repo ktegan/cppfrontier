@@ -76,7 +76,7 @@ public:
                   scope_point point) -> void {
         auto uses = uses_of_locals(text, state.facts, point);
         for (const auto& [entry, local_uses] : uses) {
-            report_unsequenced(*entry, local_uses, text, statement.span, context);
+            report_repeated_out(*entry, local_uses, text, statement.span, context);
         }
         const auto groups = flow::evaluation_groups(text, std::move(uses), try_operator_);
         for (auto index = std::size_t{0}; index < groups.size(); ++index) {
@@ -98,7 +98,7 @@ public:
         for (const auto* text : texts) {
             const auto uses = uses_of_locals(*text, state.facts, point);
             for (const auto& [entry, local_uses] : uses) {
-                report_unsequenced(*entry, local_uses, *text, statement.span, context);
+                report_repeated_out(*entry, local_uses, *text, statement.span, context);
                 if (const auto read = flow::definite_init::first_read(local_uses, *text,
                                                                       statement.span)) {
                     reads.try_emplace(entry, *read);
@@ -236,7 +236,7 @@ public:
             texts.push_back(&group);
             for (const auto* text : texts) {
                 for (const auto& [entry, uses] : uses_of_locals(*text, state.facts, point)) {
-                    report_unsequenced(*entry, uses, *text, declaration.span, context);
+                    report_repeated_out(*entry, uses, *text, declaration.span, context);
                     if (const auto read = flow::definite_init::first_read(uses, *text,
                                                                           declaration.span)) {
                         flow::definite_init::report_read(state.facts.init, entry, *read, false,
@@ -258,7 +258,7 @@ public:
         const auto& tokens = text.tree().tokens;
         const auto throws = !tokens.empty() && tokens.front().text == "throw";
         for (const auto& [entry, uses] : uses_of_locals(text, state.facts, point)) {
-            report_unsequenced(*entry, uses, text, declaration.span, context);
+            report_repeated_out(*entry, uses, text, declaration.span, context);
             flow::definite_init::analyze_expression_body(state.facts.init, entry, uses, text,
                                                          declaration.span, *context.diagnostics);
         }
@@ -321,9 +321,8 @@ private:
         return result;
     }
 
-    // Reports the local `entry` passed as `out` twice in `text`, or
-    // incremented or decremented there unsequenced with another use of it.
-    auto report_unsequenced(const scope_model::entry& entry, const std::vector<flow::local_use>& uses,
+    // Reports the local `entry` passed as `out` twice in `text`.
+    auto report_repeated_out(const scope_model::entry& entry, const std::vector<flow::local_use>& uses,
                             const parsed_expression& text, source_span fallback,
                             const flow_context& context) -> void {
         const auto name = flow::local_name(entry);
@@ -337,15 +336,6 @@ private:
                                                 diagnostic_severity::error, at,
                     name + " is passed as 'out' more than once in one expression"});
             }
-        }
-        const auto [unsequenced, op] = flow::unsequenced_increment(text.tree(), uses);
-        if (unsequenced == nullptr) return;
-        const auto at = where(*unsequenced);
-        if (first_report(entry, "unsequenced-increment", at, context)) {
-            context.diagnostics->push_back({"unsequenced-increment", diagnostic_severity::error, at,
-                name + " is changed by '" + std::string{op} + "' and used again in one "
-                "expression, unsequenced, which is undefined behavior - change it in a statement "
-                "of its own"});
         }
     }
 
@@ -983,6 +973,7 @@ constexpr rule independent_rules[] = {
     [](const rule_input& in, auto& out) { check_namespace_object_reads(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_namespace_names(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_comparisons(in.program, in.scopes, out); },
+    [](const rule_input& in, auto& out) { check_increment_values(in.program, in.scopes, out); },
     [](const rule_input& in, auto& out) { check_marked_arguments(in.program, in.types, out); },
     [](const rule_input& in, auto& out) { check_unmarked_out_arguments(in.program, in.types, out); },
     [](const rule_input& in, auto& out) { check_pattern_name_writes(in.program, in.scopes, out); },

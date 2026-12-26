@@ -43,7 +43,7 @@ guarded: <T, Lock> type = {
     operator=: (out this) = { }
     operator=: (out this, v: T) = { value = v; }
     with: <F> (inout this, f: F) -> _ = {
-        _: std::lock_guard<Lock> = (lk);
+        lock := std::lock_guard<Lock>(lk);
         return f(value);
     }
 }
@@ -58,14 +58,14 @@ stoppable_queue: <T> type = {
 
     push: (inout this, v: T) = {
         {
-            _: std::lock_guard<std::mutex> = (mtx);
+            lock := std::lock_guard<std::mutex>(mtx);
             q.push(v);
         }
         cv.notify_one();
     }
 
     pop: (inout this, st: std::stop_token) -> std::optional<T> = {
-        lock: std::unique_lock<std::mutex> = (mtx);
+        lock := std::unique_lock<std::mutex>(mtx);
         if !cv.wait(lock, st, :() -> bool = !this&$*.q.empty()) { return std::nullopt; }
         v := q.front();
         q.pop();
@@ -73,7 +73,7 @@ stoppable_queue: <T> type = {
     }
 
     size: (inout this) -> std::size_t = {
-        _: std::lock_guard<std::mutex> = (mtx);
+        lock := std::lock_guard<std::mutex>(mtx);
         return q.size();
     }
 }
@@ -111,7 +111,7 @@ main: () -> int = {
     {
         go: std::promise<std::string> = ();
         sf: std::shared_future<std::string> = go.get_future().share();
-        ready: std::latch = (4);
+        ready := std::latch(4);
         outputs: std::vector<std::string> = (4uz, std::string());
         outputs.resize(4);
         {
@@ -161,13 +161,13 @@ main: () -> int = {
         mtx: std::mutex = ();
         cv: std::condition_variable = ();
         done := false;
-        executor: std::jthread = (:() = {
+        executor := std::jthread(:() = {
             d := done&$;
             tq := tasks&$;
             while true {
                 task: std::packaged_task<std::string()> = ();
                 {
-                    lock: std::unique_lock<std::mutex> = (mtx&$*);
+                    lock := std::unique_lock<std::mutex>(mtx&$*);
                     cv&$*.wait(lock, :() -> bool = d$* || !tq$*.empty());
                     if tasks&$*.empty() { return; }
                     task = (move tasks&$*.front());
@@ -178,17 +178,17 @@ main: () -> int = {
         });
         futures: std::vector<std::future<std::string>> = ();
         for (:std::vector<std::string> = ("alpha", "beta", "gamma")) do (name) {
-            t: std::packaged_task<std::string()> = (:() -> std::string = std::format("{} has {} letters", name$, name$.size()));
+            t := std::packaged_task<std::string()>(:() -> std::string = std::format("{} has {} letters", name$, name$.size()));
             futures.push_back(t.get_future());
             {
-                _: std::lock_guard<std::mutex> = (mtx);
+                lock := std::lock_guard<std::mutex>(mtx);
                 tasks.push(move t);
             }
             cv.notify_one();
         }
         for futures do (inout f) { std::cout << f.get() << "\n"; }
         {
-            _: std::lock_guard<std::mutex> = (mtx);
+            lock := std::lock_guard<std::mutex>(mtx);
             done = true;
         }
         cv.notify_one();

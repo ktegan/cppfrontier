@@ -78,7 +78,7 @@ main: () = {
     exclaim();
     bumped := :() -> bool = 4 is (bump(n$));
     std::cout << bumped() << bumped() << "\n";
-    tokens: std::stringstream = ("7 8");
+    tokens: std::stringstream = std::stringstream("7 8");
     stream := tokens&;
     extract := :() -> int = { stream$* >> n$; return n$; };
     std::cout << extract() << extract() << "\n";

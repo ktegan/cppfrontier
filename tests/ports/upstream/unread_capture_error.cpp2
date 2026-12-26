@@ -1,0 +1,15 @@
+// cppfrontier: rejects a function expression that only changes a capture, a copy of
+//   its own, so that each change is lost.
+// upstream: accepts it, and prints 0.
+// errors-from: clang
+// expect-error: which nothing reads - write 'total&$*' to change 'total' itself
+// upstream-output: 0
+#include <algorithm>
+#include <iostream>
+#include <vector>
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    total := 0;
+    std::ranges::for_each(v, :(x) = total$ += x);
+    std::cout << total << "\n";
+}

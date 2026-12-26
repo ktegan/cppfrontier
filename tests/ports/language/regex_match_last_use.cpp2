@@ -8,7 +8,7 @@
 // and `suffix()` are parts of it, which refer where it does.
 #include <regex>
 main: () = {
-    re: std::regex = ("(\\w+)=(\\w+)");
+    re: std::regex = std::regex("(\\w+)=(\\w+)");
     lines: std::vector<std::string> = ();
     for (std::string("first_key_long_enough_for_heap=value_long_enough_for_heap"),
          std::string("second_key_long_enough_for_heap=other_long_enough_for_heap")) do (copy line) {

@@ -1,0 +1,14 @@
+// cppfrontier: rejects `= 5` where Cpp1's `= 5` calls no explicit constructor.
+//   `std::vector<std::string>(5)` names the type and calls it.
+// upstream: emits `{5}`, five strings, though one number for a vector of numbers.
+// errors-from: clang
+// expect-error: '=' does not make a 'std::vector<int>' from one 'int'
+// expect-error: '=' does not make a 'std::vector<std::string>' from one 'int'
+// upstream-output: 1 5
+#include <iostream>
+#include <vector>
+main: () = {
+    a: std::vector<int> = 5;
+    b: std::vector<std::string> = 5;
+    std::cout << a.size() << " " << b.size() << "\n";
+}

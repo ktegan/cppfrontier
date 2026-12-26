@@ -108,11 +108,12 @@ main: () = {
 
     n: counter = 5;
     n++;
-    // `x++` updates in place and yields the new value (common.md), so a copy
-    // of the old value is taken first.
+    // `x++` updates in place and is not a value, so a copy of the old value is
+    // taken first.
     old := n;
     n++;
-    bumped := n++;
+    n++;
+    bumped := n;
     std::cout << "old (old.get())$, bumped (bumped.get())$, n (n.get())$\n";
 
     m: matrix = (2, 3);

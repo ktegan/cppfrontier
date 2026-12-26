@@ -1,0 +1,26 @@
+// Source: LANGUAGE.md "Functions and parameters": a function expression names a member of
+// the object as `this.x`, which refers to that object, or `x$`, a copy, also of
+// a base's member and in a nested function expression and an interpolation. A parameter
+// or local of its own hides the member.
+// expect-error: (17,56): error: 'limit' is a member of the object that this function expression is in - write 'this.limit' for the object's own, or 'limit$' for a copy
+// expect-error: (18,27): error: 'twice' is a member of the object that this function expression is in - write 'this.twice'
+// expect-error: (19,45): error: 'limit' is a member of the object
+// expect-error: (20,35): error: 'limit' is a member of the object
+// expect-error: (21,27): error: 'low' is a member of the object
+base: @polymorphic_base type = { public low: int = 1; }
+range: type = {
+    this: base = ();
+    limit: int = 3;
+    operator=: (out this) = { }
+    twice: (this) -> int = limit * 2;
+    f: (this) = {
+        a := :(x: int) -> bool = { return x < 5 && x < limit; };
+        b := :() -> int = twice();
+        c := :() -> _ = { d := :() -> int = limit; return d(); };
+        e := :() = std::cout << "(limit)$";
+        g := :() -> int = low;
+        h := :(limit: int) -> int = limit + this.limit + limit$ + this.twice();
+        i := :() -> int = { low := 2; return low; };
+    }
+}
+main: () = { range().f(); }

@@ -32,7 +32,7 @@ main: () = {
     show := :() = std::cout << sv$ << "\n";
     s = "again";
     show();
-    w: std::vector<int> = (1);
+    w: std::vector<int> = (1,);
     f := w[0]&;
     push := :() = w&$*.push_back(1);
     push();

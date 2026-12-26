@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cppfrontier/ast.hpp>
 #include <cppfrontier/expression.hpp>
 #include <cppfrontier/type.hpp>
 
@@ -56,5 +57,15 @@ namespace cppfrontier {
     const auto parts = std::span{whole.children};
     return whole.kind == expression_kind::call ? parts.subspan(1) : parts;
 }
+
+// Whether `value` is a construction `T(args)` that names `type`, as in
+// `x: T = T(args)`, so that the object is that value and needs no copy or move.
+[[nodiscard]] auto constructs_type(const type_id& type, const std::vector<expression_token>& tokens,
+                                   const expression& value) -> bool;
+
+// Whether the statement parameter `value` is a new object: a typed `in` one, a
+// `T const`, or a `move` or `forward` one whose type deduces nothing, a `T`,
+// from a list, `(x: T = (args))`, or a construction, `(x: T = T(args))`.
+[[nodiscard]] auto constructs_object(const initialized_parameter& value) -> bool;
 
 }

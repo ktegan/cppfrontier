@@ -69,8 +69,8 @@ main: () = {
     std::cout << x.a.size() + x.b.size() + x.c.size() + x.d.size() + x.e.size() + x.f.size() +
                  x.g.size() + x.h.size() << "\n";
     l: std::unordered_set<N::late<>> = (N::late<>(), N::late<>());
-    m: std::unordered_set<base::member> = (base::member());
-    c: std::unordered_set<cond> = (cond());
+    m: std::unordered_set<base::member> = (base::member(),);
+    c: std::unordered_set<cond> = (cond(),);
     std::cout << l.size() << m.size() << c.size() << "\n";
     many: N::many<int, char> = ();
     std::cout << (std::hash<N::many<int, char>>()(many) == many.hash()) << "\n";

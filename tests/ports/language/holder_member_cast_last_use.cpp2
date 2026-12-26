@@ -24,7 +24,7 @@ member: (copy s: std::string) = {
 
 element: (copy s: std::string) = {
     h: std::string_view = s;
-    hs: std::vector<decltype(h)> = (h);
+    hs: std::vector<decltype(h)> = (h,);
     g := hs[0];
     take(s);
     std::cout << g << "\n";

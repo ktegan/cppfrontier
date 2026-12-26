@@ -1,6 +1,6 @@
 // Source: expressions.md "Capture in function expressions" and types.md "this":
 // a function expression in a member function reads members through `this`,
-// calls member functions by UFCS, and captures locals and parameters with `$`,
+// calls member functions as `this.f(x)`, and captures locals and parameters with `$`,
 // by value or by pointer (`total&$*`). It captures `this` alone by reference,
 // so a local named without `$` is rejected by the Cpp1 compiler rather than
 // captured by reference (upstream captures `[&]`, and the lambda then dangles).
@@ -14,7 +14,7 @@ counter: type = {
     scale: (this, x: int) -> int = x * n;
     fill: (inout this, base: int) = {
         for (0 ..< 3) do (i) {
-            fs.push_back(:() -> int = scale(i$ + base$));
+            fs.push_back(:() -> int = this.scale(i$ + base$));
         }
         total := 0;
         for fs do (f) {
@@ -22,7 +22,7 @@ counter: type = {
         }
         std::cout << "total " << total << "\n";
     }
-    bump: (inout this) -> _ = :() -> int = { this&$*.n++; return n; };
+    bump: (inout this) -> _ = :() -> int = { this&$*.n++; return this.n; };
     run: (this) = { for fs do (f) std::cout << f() << " "; std::cout << "\n"; }
 }
 

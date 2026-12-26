@@ -13,7 +13,7 @@ run: <M> () -> int = {
 }
 run2: <M> () -> int = {
     m: M = ();
-    lk: std::lock_guard<M> = (m);
+    lk: std::lock_guard<M> = std::lock_guard<M>(m);
     return 2;
 }
 main: () = {

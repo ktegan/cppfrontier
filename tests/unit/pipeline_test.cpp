@@ -1382,7 +1382,7 @@ TEST_CASE("statement parameters scope a statement",
         "  (inout i := local) { i++; }\n"
         "  (x := 1, y := 2) local += x + y;\n"
         "  m: std::mutex = ();\n"
-        "  (_: std::unique_lock = (m)) { }\n"
+        "  (_: std::unique_lock = std::unique_lock(m)) { }\n"
         "  _ = m&;\n"
         "  (copy v: std::vector<int> = (1, 2, 3)) v.push_back(4);\n"
         "  return local - 46;\n"
@@ -1392,7 +1392,7 @@ TEST_CASE("statement parameters scope a statement",
     INFO(result.cpp1);
     CHECK(result.cpp1.find("auto& i = local;") != std::string::npos);
     CHECK(result.cpp1.find("auto const& y = 2;") != std::string::npos);
-    CHECK(result.cpp1.find("std::unique_lock const unnamed_param_1{m};") != std::string::npos);
+    CHECK(result.cpp1.find("std::unique_lock const unnamed_param_1 = std::unique_lock(m);") != std::string::npos);
     CHECK(result.cpp1.find("std::vector<int> v{1, 2, 3};") != std::string::npos);
 
     const auto compiler = std::string{CPPFRONTIER_GXX};
@@ -2890,7 +2890,7 @@ TEST_CASE("an assignment from a group follows one rule for every target",
         "    a[0] = (w);\n"
         "    std::cout << a[0].size() << \"\\n\";\n"
         "    p: P = ();\n"
-        "    p = (3);\n"
+        "    p = P(3);\n"
         "    std::cout << p.n << \"\\n\";\n"
         "    s: std::string = \"abc\";\n"
         "    t: std::string = \"x\";\n"
@@ -2902,15 +2902,15 @@ TEST_CASE("an assignment from a group follows one rule for every target",
         "    pv: *std::vector<int> = v&;\n"
         "    pv* = (9, 9);\n"
         "    std::cout << v.size() << \"\\n\";\n"
-        "    v = (5);\n"
+        "    v = (5,);\n"
         "    std::cout << v.size() << \"\\n\";\n"
         "}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
     REQUIRE_FALSE(result.has_errors());
     INFO(result.cpp1);
     CHECK(result.cpp1.find("cpp2::impl::assign_default(v);") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::impl::assign_one(o.m, w);") != std::string::npos);
-    CHECK(result.cpp1.find("cpp2::impl::assign_one(p, 3);") != std::string::npos);
+    CHECK(result.cpp1.find("o.m = (w);") != std::string::npos);
+    CHECK(result.cpp1.find("p = P(3);") != std::string::npos);
     CHECK(run_mixed_program(result.cpp1, "assignment-targets") == "0\n2\n2\n5\nabc0\n2\n2\n1\n");
 }
 
@@ -3340,7 +3340,7 @@ TEST_CASE("a move argument at its last use is moved once", "[last-use][hunt]") {
 TEST_CASE("a number a call reads by value is not held by its result", "[last-use][hunt]") {
     const auto cpp1 = last_use_output(
         "nth: (v: std::vector<int>, n: std::size_t) -> * const int = v.data() + n;\n"
-        "inc: (inout x: int) = x++;\n"
+        "inc: (inout x: int) = { x++; }\n"
         "addr: (inout x: int) -> *int = x&;\n"
         "f: () -> int = {\n"
         "    v: std::vector<int> = (1, 2);\n"
@@ -3960,22 +3960,20 @@ TEST_CASE("an inspect's subject is a parameter of its type, so a value is checke
     CHECK(result.exit_status != 0);
 }
 
-TEST_CASE("an inspect's subject that renders as a lambda or has ++ is a generic lambda's argument",
+TEST_CASE("an inspect's subject that renders as a lambda is a generic lambda's argument",
           "[hunt][lowering]") {
     const auto cpp1 = last_use_output(
         "f: (x: int) -> int = {\n"
         "    y := x;\n"
         "    a := inspect (inspect y -> int { is 1 = y; is _ = 0; }) -> int { is 1 = 10; is _ = 0; };\n"
         "    b := inspect :() -> int = 2;() -> int { is 2 = 20; is _ = 0; };\n"
-        "    c := inspect y++ -> int { is 2 = 30; is _ = 0; };\n"
-        "    return a + b + c + y;\n"
+        "    return a + b + y;\n"
         "}\n"
-        "main: () -> int = f(1) - 62;\n");
+        "main: () -> int = f(1) - 31;\n");
     INFO(cpp1);
     CHECK(cpp1.find("auto a = [&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto) { return [&] () -> int {") !=
           std::string::npos);
     CHECK(cpp1.find("auto b = [&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)") != std::string::npos);
-    CHECK(cpp1.find("auto c = [&] ([[maybe_unused]] auto&& __cpp2_expr) -> decltype(auto)") != std::string::npos);
     check_compiles_without_warnings(cpp1, "inspect-generic-subjects");
 }
 
@@ -5216,7 +5214,7 @@ TEST_CASE("a do statement's condition does not see the locals of its body", "[re
     const auto lines = error_lines(
         "p: int = 0;\n"
         "f: (q: *int) = {\n"
-        "    do { p: *int = q; } while p++ == 0;\n"
+        "    do { p: *int = q; } while p == 0;\n"
         "}\n");
     CHECK(lines.empty());
 }
@@ -5607,7 +5605,7 @@ TEST_CASE("a function expression in a member function captures only this by refe
         "    fs: std::vector<std::function<int()>> = ();\n"
         "    mk: (inout this) = {\n"
         "        x := 5;\n"
-        "        fs.push_back(:() -> int = x$ + n);\n"
+        "        fs.push_back(:() -> int = x$ + this.n);\n"
         "    }\n"
         "}\n");
     for (const auto& diagnostic : result.diagnostics) INFO(diagnostic.message);
@@ -5636,9 +5634,9 @@ TEST_CASE("a function expression in a member function captures this only to name
         "    f: (this) -> int = {\n"
         "        a := :(x: int) -> int = x + 1;\n"
         "        c := :(x: int) -> int = x + k + twice(x);\n"
-        "        d := :(x: int) -> std::string = \"(x)$ (n)$\";\n"
-        "        e := :(x: int) -> int = x + get_b();\n"
-        "        g := :(x: int) -> int = (:(y: int) -> int = y + b)(x);\n"
+        "        d := :(x: int) -> std::string = \"(x)$ (this.n)$\";\n"
+        "        e := :(x: int) -> int = x + this.get_b();\n"
+        "        g := :(x: int) -> int = (:(y: int) -> int = y + this.b)(x);\n"
         "        return a(1) + c(2) + d(3).ssize() + e(4) + g(5);\n"
         "    }\n"
         "}\n"
@@ -5668,8 +5666,8 @@ TEST_CASE("an interpolation in a function expression names a member as its text 
         "    size: (this) -> int = 7;\n"
         "    h: (this) = {\n"
         "        a := :(x: m) -> std::string = \"(x.s)$ (x.size())$ (sizeof(s))$\";\n"
-        "        b := :() -> std::string = \"(s)$\";\n"
-        "        c := :() -> std::string = \"(size())$\";\n"
+        "        b := :() -> std::string = \"(this.s)$\";\n"
+        "        c := :() -> std::string = \"(this.size())$\";\n"
         "        std::cout << a(this) << b() << c();\n"
         "    }\n"
         "}\n");
@@ -5687,7 +5685,7 @@ TEST_CASE("a function expression that names a member only in an unevaluated oper
         "    n: int = 2;\n"
         "    f: (this) -> int = {\n"
         "        a := :(x: int) -> int = x + unchecked_narrow<int>(sizeof(n) + alignof(decltype(n)));\n"
-        "        b := :(x: int) -> type_of(n) = x + unchecked_narrow<int>(sizeof(n)) + n;\n"
+        "        b := :(x: int) -> type_of(n) = x + unchecked_narrow<int>(sizeof(n)) + this.n;\n"
         "        return a(1) + b(2);\n"
         "    }\n"
         "}\n");
@@ -6101,7 +6099,9 @@ TEST_CASE("a function expression in a data member's initializer captures members
           "read - capture it as 'n$'");
     CHECK(message("f: std::function<int()> = :() -> int = n$ + k;").empty());
     CHECK(message("f: std::function<int(S)> = :(s: S) -> int = s.n;").empty());
-    CHECK(message("g: (this) -> int = { f := :() -> int = n; return f(); }").empty());
+    CHECK(message("g: (this) -> int = { f := :() -> int = n; return f(); }") ==
+          "'n' is a member of the object that this function expression is in - write 'this.n' for "
+          "the object's own, or 'n$' for a copy");
     CHECK(message("f: std::function<int()> = :() -> int = this.n + 1;") ==
           "'this' is not available in a function expression outside a member function - "
           "capture a member as 'this.n$'");

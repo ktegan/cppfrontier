@@ -83,7 +83,7 @@ main: () = {
     i: std::string = "a string long enough to live on the heap i";
     b9: book = ();
     other: book = ();
-    v9: std::vector<*book> = (other&);
+    v9: std::vector<*book> = (other&,);
     v9[0] = b9&;
     v9[0]*.add(i);
     std::cout << take(i) << " [" << b9.names[0] << "]\n";

@@ -41,7 +41,7 @@ calls: () = std::cout << __identifier__is(1) << __identifier__inspect(1) << "\n"
 main: () = {
     a: N::__identifier__struct = ();
     b := f(a);
-    v: std::vector<N::__identifier__struct> = (b);
+    v: std::vector<N::__identifier__struct> = (b,);
     d := new<derived>();
     p: * __identifier__union = d.get();
     std::cout << v.size() << g<N::__identifier__struct>(a) << p*.w << (a is N::__identifier__struct) << "\n";

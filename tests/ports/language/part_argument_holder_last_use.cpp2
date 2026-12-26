@@ -20,7 +20,7 @@ main: () = {
     std::cout << ns << " [" << b.v << "]\n";
 
     t: std::string = "a sentence long enough to be on the heap";
-    vs: std::vector<std::string_view> = (1);
+    vs: std::vector<std::string_view> = std::vector<std::string_view>(1);
     set(vs[0], t);
     nt := take(t);
     std::cout << nt << " [" << vs[0] << "]\n";

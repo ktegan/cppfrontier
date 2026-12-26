@@ -50,7 +50,8 @@ grouped: (x: int) -> int = {
 parenthesized: (copy n: int) -> int = {
     while (true) {
         for (1, 2) do (i) { if i == n { break; } }
-        if n-- == 0 { return 7; }
+        n--;
+        if n == 0 { return 7; }
     }
 }
 print: (x: int) -> _ = {

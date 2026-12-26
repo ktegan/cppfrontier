@@ -70,7 +70,7 @@ parse_numbers: type = {
     this: source<double> = ();
     in: std::istringstream;
 
-    operator=: (out this, text: std::string) = { in = (text); }
+    operator=: (out this, text: std::string) = { in = std::istringstream(text); }
 
     next: (override inout this) -> step<double> = {
         line: std::string = ();

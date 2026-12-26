@@ -215,7 +215,7 @@ split_words: (line: std::string_view) -> std::vector<std::string> = {
 assemble: (src: std::string) -> std::vector<instr> = {
     lines: std::vector<std::vector<std::string>> = ();
     labels: std::map<std::string, i64> = ();
-    stream: std::istringstream = (src);
+    stream := std::istringstream(src);
     line: std::string = ();
     while std::getline(stream, line) {
         w := split_words(line);

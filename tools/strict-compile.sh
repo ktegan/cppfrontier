@@ -133,7 +133,6 @@ ports/language/autodiff_default_arguments -Wunused-but-set-variable clang++: @au
 ports/experiments/newtype_list_underlying -Wdefaulted-function-deleted clang++: @newtype's defaulted `<=>` is deleted where its underlying type, `std::vector<std::any>`, has none
 ports/language/pointer_forms cfail g++: g++ -fsanitize=undefined rejects comparing an inline variable's address with null in a constant expression
 ports/language/empty_call_template_argument cfail clang++-20: Clang 20 rejects the out-of-line definition of a member of a class template with a pack of class-type values
-ports/safety/sequenced_increment -Wsequence-point g++: g++ does not apply C++17's order to the operands of `<<` or of an assignment
 ports/experiments/delegate_anonymous_namespace -Wsubobject-linkage g++: g++ takes a class in the file a `#line` names for one in a header
 ports/experiments/delegate_anonymous_namespace -Wunused-function g++: @delegate's forwarding functions that name a type in an anonymous namespace have internal linkage, and the program calls only some
 ports/language/virtual_destructor -Wdefaulted-function-deleted clang++: a `@cpp1_rule_of_zero` type's virtual destructor comes with defaulted copies, which its `std::unique_ptr` member deletes
@@ -201,8 +200,6 @@ case ${1:-} in
   exit $status;;
 esac
 
-# The rewritten tests, as in CMakeLists.txt.
-REWRITTEN=${REWRITTEN-pure2-last-use pure2-types-order-independence-and-nesting}
 args=(); for f in "$@"; do [[ $f == --* ]] && args+=("$f") || args+=("$(realpath "$f")"); done
 set -- "${args[@]}"
 mkdir -p "$OUT"; OUT=$(realpath "$OUT"); cd "$OUT" || exit 1
@@ -283,10 +280,7 @@ check() {
   result() { echo "$1 $n${2:+: $2}" > "$OUT/${n//\//-}.result"; }
   base=$(basename "$f" .cpp2) std=c++23 tflags=() defines=() status_expected=0 links=()
   if [ "$kind" = reg ]; then
-    src=$R
-    if [[ " ${REWRITTEN:-} " == *" $n "* ]]; then
-      perl "$REPO/tools/upstream-rewrites.pl" "$f" > "$dir/$n.cpp2"; src=$dir
-    fi
+    src=$(upstream_source "$n" "$dir")
     [[ $n == pure2-* ]] && defines=(-DCPP2_INCLUDE_STD=Yes)
     expected=()
     for results in $RESULTS; do
@@ -379,7 +373,7 @@ check() {
   # A program with a new warning keeps its Cpp1 and compiler output.
   if grep -qs '^new ' "$OUT/${n//\//-}.warnings"; then rm -f test.exe; else cd "$OUT" && rm -rf "${dir:?}"; fi
 }
-export -f check expected_execution
+export -f check upstream_source expected_execution
 
 if [ "${1:-}" = --fast ]; then
   for n in $FAST; do

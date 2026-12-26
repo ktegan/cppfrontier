@@ -9,7 +9,7 @@
 # when a *-error test is not rejected with status 1.
 source "$(dirname "$0")/common.sh"
 OUT=${OUT:-$REPO/build/corpus/mixed}; mkdir -p "$OUT"; OUT=$(realpath "$OUT"); cd "$OUT" || exit 1
-export BIN CXX UPSTREAM RUNTIME REPO R RESULTS
+export BIN CXX UPSTREAM RUNTIME REPO REWRITTEN R RESULTS
 rm -f ./*.result ./*.execution
 
 # Each file is checked in its own directory, and its result written to $n.result.
@@ -17,8 +17,9 @@ check() {
   n=$(basename "$1" .cpp2); dir=$PWD/$n; mkdir -p "$dir"
   # Upstream tests include their own headers relative to the test directory.
   # A *-error test is checked by the in-process Clang too, which runs the typed checks.
+  src=$(upstream_source "$n" "$dir")
   mode=-translate-only; [[ $n == *-error ]] && mode=-include-std
-  (cd "$R" && timeout 120 "$BIN" $mode "$n.cpp2" -o "$dir/$n.cpp") > "$dir/$n.tr" 2>&1; status=$?
+  (cd "$src" && timeout 120 "$BIN" $mode "$n.cpp2" -o "$dir/$n.cpp") > "$dir/$n.tr" 2>&1; status=$?
   if [[ $n == *-error ]]; then
     # A crash or a timeout is not a rejection.
     if [ $status -eq 0 ]; then echo "error $n: translated (expected error)"
@@ -49,7 +50,7 @@ check() {
     echo "ok $n" > "$n.result"
   fi
 }
-export -f check expected_execution pch_flags
+export -f check upstream_source expected_execution pch_flags
 ls "$R"/mixed-*.cpp2 | xargs -P "${JOBS:-$(nproc)}" -I{} bash -c 'check {}'
 for kind in tfail cfail wrong ok; do
   grep -h "^$kind " ./*.result | sed "s/^$kind //" | sort > "$kind.txt"

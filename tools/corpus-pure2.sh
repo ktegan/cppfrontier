@@ -24,10 +24,7 @@ rm -f ./*.result ./*.execution
 # both appear in some tests' output.
 check() {
   n=$(basename "$1" .cpp2); dir=$PWD/$n; mkdir -p "$dir"
-  src=$R
-  if [[ " ${REWRITTEN:-} " == *" $n "* ]]; then
-    perl "$REPO/tools/upstream-rewrites.pl" "$1" > "$dir/$n.cpp2"; src=$dir
-  fi
+  src=$(upstream_source "$n" "$dir")
   # A *-error test is checked by the in-process Clang too, which runs the typed checks.
   mode=-translate-only; [[ $n == *-error ]] && mode=-include-std
   (cd "$src" && timeout 120 "$BIN" $mode "$n.cpp2" -o "$dir/$n.cpp") > "$dir/tr" 2>&1; status=$?
@@ -62,7 +59,7 @@ check() {
   fi
   cd ..; rm -rf "$dir"
 }
-export -f check expected_execution pch_flags
+export -f check upstream_source expected_execution pch_flags
 ls "$R"/pure2-*.cpp2 | xargs -P "${JOBS:-$(nproc)}" -I{} bash -c 'check {}'
 for kind in tfail cfail wrong accepted; do
   grep -h "^$kind " ./*.result | sed "s/^$kind //" | sort > "$kind.txt"

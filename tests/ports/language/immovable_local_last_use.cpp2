@@ -26,19 +26,19 @@ auto engaged(std::optional<std::mutex>& o) -> bool { return o.has_value(); }
 
 locked: () -> bool = {
     m: std::mutex = ();
-    lock: std::unique_lock<std::mutex> = (m);
+    lock: std::unique_lock<std::mutex> = std::unique_lock<std::mutex>(m);
     return lock.owns_lock();
 }
 guarded: () -> bool = {
     m := std::mutex();
-    lock: std::lock_guard<std::mutex> = (m);
+    lock: std::lock_guard<std::mutex> = std::lock_guard<std::mutex>(m);
     return true;
 }
 guard_mutex: type == std::mutex;
 guard_lock: type == std::unique_lock<guard_mutex>;
 aliased: () -> bool = {
     m: guard_mutex = ();
-    lock: guard_lock = (m);
+    lock: guard_lock = guard_lock(m);
     return lock.owns_lock();
 }
 counter: type = {
@@ -52,14 +52,14 @@ counter: type = {
     }
     locked: (move this) -> int = {
         r := n;
-        lock: std::unique_lock<std::mutex> = (m);
+        lock: std::unique_lock<std::mutex> = std::unique_lock<std::mutex>(m);
         return r + lock.owns_lock();
     }
 }
 optional_locked: () -> bool = {
     o: std::optional<std::mutex> = ();
     _ = o.emplace();
-    lock: std::lock_guard<std::mutex> = (o*);
+    lock: std::lock_guard<std::mutex> = std::lock_guard<std::mutex>(o*);
     return true;
 }
 sn: namespace == std;
@@ -70,7 +70,7 @@ optional_aliased: () -> bool = {
 }
 array_locked: () -> bool = {
     ms: std::array<std::mutex, 2> = ();
-    lock: std::unique_lock<std::mutex> = (ms.front());
+    lock: std::unique_lock<std::mutex> = std::unique_lock<std::mutex>(ms.front());
     return lock.owns_lock();
 }
 main: () = {
@@ -86,15 +86,15 @@ main: () = {
     s := set(f);
     cv: std::condition_variable = ();
     notify(cv);
-    l: std::latch = 1;
+    l: std::latch = std::latch(1);
     arrive(l);
-    sem: std::binary_semaphore = 0;
+    sem: std::binary_semaphore = std::binary_semaphore(0);
     release(sem);
     n := 0;
     o: std::once_flag = ();
     once(o, n);
     seq: std::seed_seq = (1, 2, 3);
-    gen: std::mt19937 = (seq);
+    gen: std::mt19937 = std::mt19937(seq);
     std::cout << gen() % 2u + 1u << "\n";
     std::cout << locked() << guarded() << aliased() << " (x)$ (y)$ (s)$ (n)$\n";
 }

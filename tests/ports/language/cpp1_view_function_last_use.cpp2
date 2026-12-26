@@ -38,7 +38,7 @@ main: () = {
     p := text_of(c);
     nc := take(c);
     std::cout << nc << " [" << p << "]\n";
-    e: line = ("a string long enough to live on the heap e");
+    e: line = ("a string long enough to live on the heap e",);
     h := e.head();
     ne := take_line(e);
     std::cout << ne << " [" << h << "]\n";

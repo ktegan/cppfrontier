@@ -17,7 +17,7 @@ read: (inout is: std::istream) -> point pre(is.good()) = {
 as: (x: int) -> long = x * 2;
 is: (x: int) -> bool = x > 0;
 main: () = {
-    ss: std::istringstream = ("1 2");
+    ss: std::istringstream = std::istringstream("1 2");
     p := read(ss);
     ss.clear();
     std::cout << p.x << p.y << as(4) << is(1) << (is(-1) || is(2)) << "\n";

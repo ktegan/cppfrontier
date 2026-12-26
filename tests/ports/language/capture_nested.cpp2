@@ -14,7 +14,7 @@ Counter: type = {
             g := :() -> int = n$ + j$;
             return g() + this.n;
         };
-        h := :() = :() = n;();
+        h := :() = :() = this.n;();
         return f(1) + h();
     }
 }

@@ -36,7 +36,7 @@ successors: (p: ir::program, i: std::size_t, labels: std::map<std::string, std::
 
 live_sets: (p: ir::program) -> std::vector<std::set<ir::vreg>> = {
     n := p.code.size();
-    live_in: std::vector<std::set<ir::vreg>> = (n);
+    live_in := std::vector<std::set<ir::vreg>>(n);
     labels := p.labels();
     changed := true;
     rounds := 0;

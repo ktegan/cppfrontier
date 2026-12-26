@@ -77,7 +77,7 @@ astar: <H> (g: grid, start: cell, goal: cell, h: H) -> std::optional<search_resu
         if a.f != b.f { return a.f > b.f; }
         return b.at < a.at;
     };
-    open: std::priority_queue<entry, std::vector<entry>, decltype(later)> = (later);
+    open := std::priority_queue<entry, std::vector<entry>, decltype(later)>(later);
     best: std::map<cell, int> = ();
     came: std::map<cell, cell> = ();
     open.push(entry(h(start, goal), 0, start));

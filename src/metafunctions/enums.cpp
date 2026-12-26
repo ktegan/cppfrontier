@@ -199,7 +199,7 @@ auto enum_members(const std::string& name, const std::string& underlying,
         "enum of type " + name + "\").c_str());\nreturn " + type + "::" + default_value +
         ";\n}\n";
     text += "from_code: (" + source + ": std::string_view) -> " + type +
-        " = { str: std::string = " + source + "; "
+        " = { str := std::string(" + source + "); "
         "return from_string(cpp2::string_util::replace_all(str, \"" + name + "::\", \"\")); }\n";
     return text;
 }

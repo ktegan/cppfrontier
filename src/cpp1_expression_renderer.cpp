@@ -322,14 +322,7 @@ private:
                value->children.size() == 1) {
             value = &value->children.front();
         }
-        return value->kind == expression_kind::fold && folds_comma(*value) ? value : nullptr;
-    }
-
-    // Whether the fold `node` folds over the comma operator.
-    [[nodiscard]] auto folds_comma(const expression& node) const -> bool {
-        const auto& last = node.children.back();
-        return last.first > node.op ? token(node.op + 1) == "," && node.op + 2 == last.first
-                                    : token(last.last) == "," && last.last + 1 == node.op;
+        return value->kind == expression_kind::fold && folds_comma(*tokens_, *value) ? value : nullptr;
     }
 
     // Renders `tokens` from now on, and returns the tokens rendered before.
@@ -1933,6 +1926,7 @@ private:
     auto one_value_initialized(const type_id& type, const expression& value,
                                const std::string& rendered, const expression* written = nullptr)
         -> std::string {
+        if (constructs_type(type, *tokens_, value)) return rendered;
         if (value_initializes_through_braced(type, *tokens_, value, options_.scopes,
                                              options_.point)) {
             return "cpp2::impl::braced<" + written_type(type, written) + ">(" + rendered + ")";
@@ -2448,11 +2442,6 @@ private:
             if (previous == '(' || previous == ',' || previous == ':' || previous == '=') {
                 return "{}";
             }
-        }
-        // A trailing comma is ignored, so `(x,)` is the grouping `(x)`.
-        if (node.children.size() == 1 && token(node.last - 2) == ",") {
-            return splice(node.first, node.last - 2, node.children, render_children(node)) +
-                line_breaks_before(node.last - 2, node.last) + ")";
         }
         return verbatim(node, render_list_items(node));
     }
@@ -3284,7 +3273,7 @@ private:
         if (&node == discarded_fold_) {
             for (auto& text : texts) text = "static_cast<void>(" + text + ")";
         }
-        else if (texts.size() == 2 && folds_comma(node)) {
+        else if (texts.size() == 2 && folds_comma(*tokens_, node)) {
             texts.front() = "static_cast<void>(" + texts.front() + ")";
         }
         auto text = verbatim(node, texts);
@@ -3408,12 +3397,14 @@ private:
                 if (!reassigned && value.kind == expression_kind::group && value.children.empty()) {
                     return name + ".construct()";
                 }
-                // A later `(x)` assigns as any other target's does,
-                // `cpp2::impl::assign_one(x.value(), x)`.
-                if (reassigned && value.kind == expression_kind::group && !is_list_value(value) &&
-                    !is_constant_value(*tokens_, value, options_.scopes, options_.point)) {
-                    return "cpp2::impl::assign_one(" + name + ".value(), " +
-                        operator_line_breaks(node, 1) + inner(value) + ")";
+                // A later `(x)` assigns as `x` does.
+                if (reassigned && value.kind == expression_kind::group && !is_list_value(value)) {
+                    return name + ".value() = " + operator_line_breaks(node, 1) + text;
+                }
+                if (!reassigned && parameter->entry != nullptr && value.kind != expression_kind::group &&
+                    constructs_type(parameter->entry->type, *tokens_, value)) {
+                    return name + ".construct_from([&]{ return " + operator_line_breaks(node, 1) +
+                        text + "; })";
                 }
                 // One value `x` or `(x)` that may be a `T` constructs as
                 // `x: T = x` does, `cpp2::impl::braced<T>(x)`.
@@ -3472,32 +3463,21 @@ private:
         // default value rather than what `{}` converts to,
         // except that a target declared with a Cpp2 type without an assignment
         // from itself takes the braced list `{1, 2}` by a converting assignment.
-        // One value, `v = (x)`, is `cpp2::impl::assign_one(v, x)`, and a constant
-        // assigned to a target not declared with a Cpp2 type `{x}`, whose
-        // narrowing checks its value. `v: T = (1, 2)` is a declaration. The
+        // One value, `v = (x)`, is `v = x`. `v: T = (1, 2)` is a declaration. The
         // copy of the target in `CPP2_TYPEOF` is on one line.
-        if (op == "=" && value.kind == expression_kind::group &&
+        if (op == "=" && is_list_value(value) &&
             (target.first == 0 || token(target.first - 1) != ":")) {
             const auto* type = target_cpp2_type(target);
-            if (is_list_value(value)) {
-                if ((type == nullptr || assigned_from_itself(*type)) &&
-                    inner(value).find_first_not_of(" \t\n") == std::string::npos) {
-                    return "cpp2::impl::assign_default(" + texts[0] + ")";
-                }
-                const auto copy = on_one_line(texts[0]);
-                auto lines = macro_lines{std::ranges::count(copy, '\n')};
-                texts[1] = type == nullptr || assigned_from_itself(*type)
-                    ? "CPP2_TYPEOF(" + macro_argument(copy, lines) + ")" + after_macro(lines) +
-                        "{" + inner(value) + "}"
-                    : "{ " + inner(value) + " }";
+            if ((type == nullptr || assigned_from_itself(*type)) &&
+                inner(value).find_first_not_of(" \t\n") == std::string::npos) {
+                return "cpp2::impl::assign_default(" + texts[0] + ")";
             }
-            else if (type != nullptr ||
-                     !is_constant_value(*tokens_, value, options_.scopes, options_.point)) {
-                return "cpp2::impl::assign_one(" + texts[0] + ", " + inner(value) + ")";
-            }
-            else {
-                texts[1] = "{ " + inner(value) + " }";
-            }
+            const auto copy = on_one_line(texts[0]);
+            auto lines = macro_lines{std::ranges::count(copy, '\n')};
+            texts[1] = type == nullptr || assigned_from_itself(*type)
+                ? "CPP2_TYPEOF(" + macro_argument(copy, lines) + ")" + after_macro(lines) +
+                    "{" + inner(value) + "}"
+                : "{ " + inner(value) + " }";
         }
         return verbatim(node, texts);
     }
@@ -4080,7 +4060,7 @@ auto initializes_through_braced(const type_id& type, const std::vector<expressio
     // A grouped list `((1, 2))` is one braced value, `T{{1, 2}}`.
     const auto* node = &value;
     while ((node->kind == expression_kind::group || node->kind == expression_kind::sequence) &&
-           node->children.size() == 1) {
+           node->children.size() == 1 && !is_list_group(tokens, *node)) {
         node = &node->children.front();
     }
     if (node->kind == expression_kind::group) return false;

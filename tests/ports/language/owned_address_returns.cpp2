@@ -79,7 +79,7 @@ main: () = {
     o: std::optional<int> = 3;
     std::cout << (pair_first(pr)& == pr.first&) << (held_value(o)& == o*&) << "\n";
     cp: cpp1_point = ();
-    cb: cpp1_bits = (7);
+    cb: cpp1_bits = (7,);
     std::cout << (cpp1_x(cp) == cp.x&) << (cpp1_member(cp)& == cp.x&) << (cpp1_i(cb) == cb.i&) << (cpp1_aliased(cp) == cp.x&) << "\n";
     an: cpp1_anon = ();
     ap: cpp1_anon_ptr = an&;

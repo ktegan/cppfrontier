@@ -18,14 +18,21 @@ using flow::token_span;
 // `declaration`, not of its members: statements, contracts, default
 // arguments, a `requires` clause, an alias's value and an expression body
 // (a concept's value too), with the statement or declaration that holds it and the scope point it is
-// evaluated at. A body in `checked` is not visited, and is added to it.
+// evaluated at. A body in `checked` is not visited, and is added to it. A
+// `visit(text, span, point, discarded)` is also told whether the value of the
+// text is discarded, as that of a statement of its own is.
 template<class Visit>
 auto visit_declaration_texts(const ir_declaration& declaration, const scope_model& scopes,
                              const Visit& visit, std::set<const function_body*>& checked)
     -> void {
     auto point = scope_point{};
-    const auto check = [&](const parsed_expression& text, source_span span) {
-        visit(text, span, point);
+    const auto check = [&](const parsed_expression& text, source_span span, bool discarded = false) {
+        if constexpr (std::is_invocable_v<Visit, const parsed_expression&, source_span, scope_point, bool>) {
+            visit(text, span, point, discarded);
+        }
+        else {
+            visit(text, span, point);
+        }
     };
     const auto check_contract = [&](const contract_clause& clause, source_span span) {
         for (const auto& flag : clause.flags) check(flag, span);
@@ -44,7 +51,8 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
                 }
             }
             else if constexpr (std::is_same_v<form_type, statement::expression_form>) {
-                check(form.text, value.span);
+                check(form.text, value.span, value.kind == statement_kind::expression ||
+                                                value.kind == statement_kind::discard_statement);
             }
             else if constexpr (std::is_same_v<form_type, statement::declaration_form>) {
                 // The initializer knows where it begins, unlike the statement's text.
@@ -59,7 +67,7 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
             }
             else if constexpr (std::is_same_v<form_type, statement::loop_form>) {
                 check(form.condition, value.span);
-                check(form.next, value.span);
+                check(form.next, value.span, true);
             }
             else if constexpr (std::is_same_v<form_type, statement::contract_form>) {
                 check_contract(form, value.span);
@@ -94,7 +102,9 @@ auto visit_declaration_texts(const ir_declaration& declaration, const scope_mode
               declaration.kind == declaration_kind::function ||
               declaration.kind == declaration_kind::concept_declaration)) {
         point = scopes.inside(declaration.symbol);
-        check(expression_body_text(declaration.body), declaration.span);
+        const auto text = expression_body_text(declaration.body);
+        check(text, declaration.span, declaration.kind == declaration_kind::function &&
+                  (has_void_return(declaration) || declaration.name == "operator=" || text.source().size() != declaration.body.source().size()));
     }
 }
 

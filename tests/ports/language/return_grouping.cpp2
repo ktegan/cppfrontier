@@ -2,11 +2,9 @@
 // type, `return (x);` and an expression body `= (x);` return what `return x;`
 // does, so the parentheses never make a `-> forward _` return a reference, as
 // upstream drops them. A list and a fold keep theirs, and a declared return
-// type is initialized from `(x)` as `T{x}`, so it may call an explicit constructor,
-// and moves a local or parameter `x` there; a `decltype` type or a type
+// type is initialized from `(x)` as from `x`, and moves a local or parameter `x` there; a `decltype` type or a type
 // parameter, which may be a reference, is initialized as
-// `cpp2::impl::braced<T>(x)`, which binds one and may call an explicit
-// constructor, and from a constant as `cpp2::impl::braced_constant<T>{x}`,
+// `cpp2::impl::braced<T>(x)`, which binds one, and from a constant as `cpp2::impl::braced_constant<T>{x}`,
 // which is `T{x}` for a type that is not a reference, so a constant that fits
 // narrows.
 // Function expressions and member functions follow the same rule.

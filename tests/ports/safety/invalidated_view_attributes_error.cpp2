@@ -45,7 +45,7 @@ main: () = {
     b.shrink();
     std::cout << q* << "\n";
     w: std::vector<int> = (1, 2);
-    view: span_of = (w);
+    view: span_of = span_of(w);
     w.push_back(3);
     std::cout << view.begin()* << "\n";
 }

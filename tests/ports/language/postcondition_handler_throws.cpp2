@@ -51,7 +51,7 @@ main: () = {
     try { _ = result(-1); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }
     try { _ = name(-1); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }
     try { _ = named(-1); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }
-    v: std::vector<int> = (0);
+    v: std::vector<int> = (0,);
     try { falls_off(v); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }
     try { _ = in_try(-1); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }
     try { _ = named_in_try(-1); } catch (e: std::exception) { std::cout << "caught " << e.what() << "\n"; }

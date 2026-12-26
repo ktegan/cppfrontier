@@ -30,10 +30,10 @@ TB: @polymorphic_base <T> type = {
 TD: <T> type = {
     this: TB<T> = ();
     f: (override this) -> T = {
-        l := :() -> T = base + twice();
+        l := :() -> T = this.base + this.twice();
         v: std::vector<T> = (1, 2);
         s: T = 0;
-        std::ranges::for_each(v, :(x) = s& $*+= x * base;);
+        std::ranges::for_each(v, :(x) = s& $*+= x * this.base;);
         return l() + s;
     }
 }

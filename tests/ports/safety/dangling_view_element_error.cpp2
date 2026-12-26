@@ -34,6 +34,6 @@ main: () = {
     v.emplace_back(mk(), 6);
     a: std::pair<std::string_view, int> = (line, 1);
     b: std::pair<std::string, int> = (mk(), 1);
-    c: std::pair<std::string, int> = std::pair<std::string_view, int>(mk(), 1);
+    c: std::pair<std::string, int> = std::pair<std::string, int>(std::pair<std::string_view, int>(mk(), 1));
     std::cout << p.second << q.second << e.count << r.count << n.second << v.size() << a.second << b.second << c.second << "\n";
 }

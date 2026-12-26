@@ -1,0 +1,38 @@
+// Source: LANGUAGE.md "Functions and parameters": a function expression that only
+// changes a capture, a copy of its own, loses each change. A capture that it also
+// reads, as a counter that it returns, may change, as may one whose assignment does more than
+// change it, as a `std::shared_ptr`'s.
+// errors-from: clang
+// expect-error: (14,54): error: this changes the copy of 'seen' that the function expression holds, which nothing reads - write 'seen&$*' to change 'seen' itself
+// expect-error: (21,37): error: this changes the copy of 'total' that the function expression holds, which nothing reads - write 'total&$*' to change 'total' itself
+// expect-error: (23,20): error: this changes the copy of 'count' that the function expression holds, which nothing reads - write 'count&$*' to change 'count' itself
+// expect-error: (24,29): error: this changes the copy of 'text' that the function expression holds, which nothing reads - write 'text&$*' to change 'text' itself
+// expect-error: (26,27): error: this changes the copy of 'n' that the function expression holds, which nothing reads - write 'n&$*' to change 'n' itself
+#include <algorithm>
+#include <memory>
+#include <vector>
+generic: <T> (x: T, copy seen: int) = { f := :() = { seen$ += 1; std::cout << x$; }; f(); }
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    total := 0;
+    count := 0;
+    text: std::string = "";
+    owner := shared.new<int>(1);
+    std::ranges::for_each(v, :(x) = total$ += x);
+    each := :(x: int) = {
+        if x > 1 { count$++; }
+        for (1, 2) do (y) { text$ += std::to_string(y); }
+        n := x;
+        _ = :(z: int) = { n$ = z; };
+    };
+    std::ranges::for_each(v, each);
+    next := :() -> int = { count$++; return count$; };
+    outer := :() -> int = { sum := total$; sum += 1; return sum; };
+    shown := :() = { total$ += 1; std::cout << "(total$)$"; };
+    shown();
+    drop := :() = { owner$ = (); };
+    std::ranges::for_each(v, :(x) = total&$* += x);
+    std::cout << next() << outer() << total << count << text;
+    drop();
+    generic(1, 2);
+}

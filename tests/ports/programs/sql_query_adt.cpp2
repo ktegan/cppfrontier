@@ -284,7 +284,7 @@ evaluator: type = {
 plan_step: @enum type = { scan; filter; sort; project; limit; }
 
 plan: (q: query) -> std::vector<plan_step> = {
-    steps: std::vector<plan_step> = (plan_step::scan);
+    steps: std::vector<plan_step> = (plan_step::scan,);
     if q.where { steps.push_back(plan_step::filter); }
     if q.order_by { steps.push_back(plan_step::sort); }
     if q.limit { steps.push_back(plan_step::limit); }

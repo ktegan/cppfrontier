@@ -10,40 +10,40 @@
 take: (copy s: std::string) -> std::size_t = s.size();
 main: () = {
     a: std::string = "a string assigned through data()[0]";
-    va: std::vector<std::string_view> = (2);
+    va: std::vector<std::string_view> = std::vector<std::string_view>(2);
     va.data()* = a;
     na := take(a);
     std::cout << na << " [" << va[0] << "]\n";
 
     b: std::string = "a string assigned through a data() pointer";
-    vb: std::vector<std::string_view> = (2);
+    vb: std::vector<std::string_view> = std::vector<std::string_view>(2);
     pb := vb.data();
     pb* = b;
     nb := take(b);
     std::cout << nb << " [" << vb[0] << "]\n";
 
     c: std::string = "a string assigned through an iterator's element";
-    vc: std::vector<std::string_view> = (2);
+    vc: std::vector<std::string_view> = std::vector<std::string_view>(2);
     ic := vc.begin();
     ic[1] = c;
     nc := take(c);
     std::cout << nc << " [" << vc[1] << "]\n";
 
     d: std::string = "a string assigned through an offset iterator";
-    vd: std::vector<std::string_view> = (2);
+    vd: std::vector<std::string_view> = std::vector<std::string_view>(2);
     (vd.begin() + 1)* = d;
     nd := take(d);
     std::cout << nd << " [" << vd[1] << "]\n";
 
     e: std::string = "a string assigned through an offset iterator local";
-    ve: std::vector<std::string_view> = (2);
+    ve: std::vector<std::string_view> = std::vector<std::string_view>(2);
     ie := ve.begin() + 1;
     ie* = e;
     ne := take(e);
     std::cout << ne << " [" << ve[1] << "]\n";
 
     f: std::string = "a string assigned through std::ranges::begin";
-    vf: std::vector<std::string_view> = (2);
+    vf: std::vector<std::string_view> = std::vector<std::string_view>(2);
     std::ranges::begin(vf)* = f;
     nf := take(f);
     std::cout << nf << " [" << vf[0] << "]\n";

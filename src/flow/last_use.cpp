@@ -8,6 +8,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "../expression_queries.hpp"
 #include "../ir_walk.hpp"
 #include "../mentions.hpp"
 #include "dataflow.hpp"
@@ -683,7 +684,7 @@ private:
                 if (declaring == nullptr || declaring->kind != statement_kind::block) return false;
                 const auto& parameters = declaring->as<statement::block_form>().parameters;
                 return std::ranges::any_of(parameters, [&](const initialized_parameter& value) {
-                    return &value.value == parameter && constructs_from_list(value);
+                    return &value.value == parameter && constructs_object(value);
                 });
             };
             if (use.target != candidate_->target ||

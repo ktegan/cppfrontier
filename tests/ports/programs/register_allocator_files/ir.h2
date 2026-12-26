@@ -121,7 +121,7 @@ program: type = {
     // dst-producing helpers
     li: (inout this, v: i64) -> vreg = {
         d := fresh();
-        return emit(opcode::li, d, :std::vector<operand> = (imm_op(v)));
+        return emit(opcode::li, d, :std::vector<operand> = (imm_op(v),));
     }
     bin: (inout this, o: opcode, a: vreg, b: vreg) -> vreg
         pre(o == opcode::add || o == opcode::sub || o == opcode::mul)
@@ -129,14 +129,14 @@ program: type = {
         d := fresh();
         return emit(o, d, :std::vector<operand> = (reg_op(a), reg_op(b)));
     }
-    mov: (inout this, d: vreg, a: vreg) = { _ = emit(opcode::mov, d, :std::vector<operand> = (reg_op(a))); }
-    label: (inout this, name: std::string) = { _ = emit(opcode::label, vreg(), :std::vector<operand> = (label_op(name))); }
+    mov: (inout this, d: vreg, a: vreg) = { _ = emit(opcode::mov, d, :std::vector<operand> = (reg_op(a),)); }
+    label: (inout this, name: std::string) = { _ = emit(opcode::label, vreg(), :std::vector<operand> = (label_op(name),)); }
     blt: (inout this, a: vreg, b: vreg, target: std::string) = {
         _ = emit(opcode::blt, vreg(), :std::vector<operand> = (reg_op(a), reg_op(b), label_op(target)));
     }
-    jmp: (inout this, target: std::string) = { _ = emit(opcode::jmp, vreg(), :std::vector<operand> = (label_op(target))); }
-    print: (inout this, a: vreg) = { _ = emit(opcode::print, vreg(), :std::vector<operand> = (reg_op(a))); }
-    ret: (inout this, a: vreg) = { _ = emit(opcode::ret, vreg(), :std::vector<operand> = (reg_op(a))); }
+    jmp: (inout this, target: std::string) = { _ = emit(opcode::jmp, vreg(), :std::vector<operand> = (label_op(target),)); }
+    print: (inout this, a: vreg) = { _ = emit(opcode::print, vreg(), :std::vector<operand> = (reg_op(a),)); }
+    ret: (inout this, a: vreg) = { _ = emit(opcode::ret, vreg(), :std::vector<operand> = (reg_op(a),)); }
 
     labels: (this) -> std::map<std::string, std::size_t> = {
         m: std::map<std::string, std::size_t> = ();

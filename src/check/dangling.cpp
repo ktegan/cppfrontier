@@ -1,6 +1,7 @@
 // The safety checks of what may dangle: returns and escaping captures that
 // refer into the function, and temporaries that a view or pointer outlives.
 
+#include "../expression_queries.hpp"
 #include "../interpolation.hpp"
 #include "../source_nodes.hpp"
 #include "dangling.hpp"
@@ -63,7 +64,7 @@ auto add_parameter_referents(const statement_list& statements, const scope_model
         if (const auto* block = std::get_if<statement::block_form>(&statement.form)) {
             for (const auto& parameter : block->parameters) {
                 const auto at = scopes.at(parameter);
-                referents.parameters[&parameter.value] = constructs_from_list(parameter)
+                referents.parameters[&parameter.value] = constructs_object(parameter)
                     ? parameter_referent{}
                     : parameter_referent{&parameter.initializer, at,
                                          parameter.value.passing == passing_style::copy &&
@@ -1421,7 +1422,7 @@ auto check_temporary_lifetimes(const ir_program& program, const known_types& typ
                     report_value(parameter.initializer, whole_expression(parameter.initializer.tree()),
                                  value.span, point, false, parameter.value.type, point,
                                  parameter.value.passing != passing_style::copy &&
-                                     !constructs_from_list(parameter));
+                                     !constructs_object(parameter));
                 }
             }
             const auto* returned = std::get_if<statement::expression_form>(&value.form);

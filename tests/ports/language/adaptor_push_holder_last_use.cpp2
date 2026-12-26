@@ -26,7 +26,7 @@ main: () = {
     _ = v.emplace<1>(d);
     std::cout << take(d) << " [" << std::get<1>(v) << "]\n";
 
-    e: std::vector<std::string> = ("a string long enough to live on the heap e");
+    e: std::vector<std::string> = ("a string long enough to live on the heap e",);
     pq: std::priority_queue<std::string_view> = ();
     pq.push_range(e);
     std::cout << count(e) << " [" << pq.top() << "]\n";

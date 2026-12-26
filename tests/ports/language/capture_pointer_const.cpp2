@@ -42,7 +42,7 @@ main: () = {
     std::cout << sp* << owner* << " ";
     n := 0;
     h: Holder = (n&);
-    ptrs: std::vector<*int> = (n&);
+    ptrs: std::vector<*int> = (n&,);
     pool.each(:(r: int) = h$.p* += r;);
     pool.each(:(r: int) = ptrs$[0]* += r;);
     pool.each(:(r: int) = ptrs$.front()* += r;);

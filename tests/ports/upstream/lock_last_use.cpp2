@@ -9,7 +9,7 @@
 main: () = {
     m: std::mutex = ();
     cv: std::condition_variable = ();
-    lock: std::unique_lock<std::mutex> = (m);
+    lock: std::unique_lock<std::mutex> = std::unique_lock<std::mutex>(m);
     cv.wait(lock, :() -> bool = true);
     std::cout << "done\n";
 }

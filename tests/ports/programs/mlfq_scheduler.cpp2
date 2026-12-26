@@ -164,10 +164,10 @@ os: namespace = {
 
 main: () = {
     s: os::scheduler = (12);
-    s.add(os::task("Batch", os::traits::background, 0, :std::vector<os::burst> = (os::burst(14, 0))));
+    s.add(os::task("Batch", os::traits::background, 0, :std::vector<os::burst> = (os::burst(14, 0),)));
     s.add(os::task("Editor", os::traits::interactive | os::traits::io_bound, 1,
         :std::vector<os::burst> = (os::burst(1, 3), os::burst(1, 3), os::burst(2, 2), os::burst(1, 0))));
-    s.add(os::task("Compile", os::traits(), 2, :std::vector<os::burst> = (os::burst(9, 0))));
+    s.add(os::task("Compile", os::traits(), 2, :std::vector<os::burst> = (os::burst(9, 0),)));
     s.add(os::task("Audio", os::traits::realtime, 4, :std::vector<os::burst> = (os::burst(2, 1), os::burst(2, 1), os::burst(2, 0))));
     s.run(80);
     s.report();

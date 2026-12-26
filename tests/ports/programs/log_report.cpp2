@@ -96,7 +96,7 @@ parse_settings: (p: patterns, text: std::string) -> std::vector<std::pair<std::s
 }
 
 pad: (s: std::string_view, width: int) -> std::string = {
-    r: std::string = s;
+    r := std::string(s);
     while r.ssize() < width { r += ' '; }
     return r;
 }

@@ -34,7 +34,7 @@ aliased: <T> (t: T) -> int = {
 }
 
 unqualified: <T> (t: T) -> int = {
-    v: std::vector<type T> = (t);
+    v: std::vector<type T> = (t,);
     w: std::vector<type int> = (1, 2);
     y: std::array<type const int, 2> = (5, 6);
     return v.ssize() + w.ssize() + y.size();
@@ -56,7 +56,7 @@ member: <T> type = {
 global: <T> (t: T) -> type ::box::y<T> = {
     v: type ::box::y<T> = (t, t);
     w := t as type ::box::x;
-    z: std::vector<type ::box::x> = (w);
+    z: std::vector<type ::box::x> = (w,);
     v.push_back(z[0]);
     return v;
 }

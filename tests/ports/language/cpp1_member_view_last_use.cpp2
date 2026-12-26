@@ -20,15 +20,15 @@ struct person {
 inline const char* person::text() const { return n.c_str(); }
 take: (copy p: person) -> std::size_t = p.n.size();
 main: () = {
-    p: person = ("a name long enough to live on the heap, p");
+    p: person = ("a name long enough to live on the heap, p",);
     v := p.name();
     np := take(p);
     std::cout << np << " [" << v << "]\n";
-    t: person = ("a name long enough to live on the heap, t");
+    t: person = ("a name long enough to live on the heap, t",);
     c := t.text();
     nt := take(t);
     std::cout << nt << " [" << c << "]\n";
-    q: person = ("a name long enough to live on the heap, q");
+    q: person = ("a name long enough to live on the heap, q",);
     u := q.upper();
     r: person = q;
     nq := take(q);

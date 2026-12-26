@@ -8,19 +8,19 @@
 take: (copy v: std::vector<std::string>) -> std::size_t = v.size();
 main: () = {
     words: std::vector<std::string> = ("astonishingly long first word", "then the rest of it");
-    views: std::vector<std::string_view> = (2);
+    views: std::vector<std::string_view> = std::vector<std::string_view>(2);
     _ = std::ranges::copy(words, views.begin());
     nw := take(words);
     std::cout << nw << " [" << views[0] << "]\n";
 
-    more: std::vector<std::string> = ("a sentence long enough to be on the heap");
+    more: std::vector<std::string> = ("a sentence long enough to be on the heap",);
     found: std::vector<std::string_view> = ();
     _ = std::ranges::copy(more, std::back_inserter(found));
     nm := take(more);
     std::cout << nm << " [" << found[0] << "]\n";
 
-    c: std::vector<std::string> = ("a sentence long enough to be on the heap");
-    copies: std::vector<std::string> = (1);
+    c: std::vector<std::string> = ("a sentence long enough to be on the heap",);
+    copies: std::vector<std::string> = std::vector<std::string>(1);
     _ = std::ranges::copy(c, copies.begin());
     nc := take(c);
     std::cout << nc << " [" << copies[0] << "]\n";

@@ -29,10 +29,10 @@ main: () -> int = {
     _ = g.add("a", :std::vector<std::string> = (), stage(2))
          .add("b", :std::vector<std::string> = (), stage(3))
          .add("c", :std::vector<std::string> = ("a", "b"), stage(10))
-         .add("d", :std::vector<std::string> = ("c"), stage(1))
-         .add("e", :std::vector<std::string> = ("a"), :(_: std::vector<std::string>) -> std::optional<std::string> = std::nullopt)
+         .add("d", :std::vector<std::string> = ("c",), stage(1))
+         .add("e", :std::vector<std::string> = ("a",), :(_: std::vector<std::string>) -> std::optional<std::string> = std::nullopt)
          .add("f", :std::vector<std::string> = ("e", "d"), stage(5))
-         .add("g", :std::vector<std::string> = ("d"), stage(7));
+         .add("g", :std::vector<std::string> = ("d",), stage(7));
 
     order := g.order();
     if order {
@@ -51,7 +51,7 @@ main: () -> int = {
     std::cout << "\ntotal runs: " << tg::total_runs.load() << "\n";
 
     cyc: tg::graph = ();
-    _ = cyc.add("x", :std::vector<std::string> = ("y"), stage(1)).add("y", :std::vector<std::string> = ("x"), stage(1));
+    _ = cyc.add("x", :std::vector<std::string> = ("y",), stage(1)).add("y", :std::vector<std::string> = ("x",), stage(1));
     std::cout << "cycle detected: " << !cyc.order().has_value() << "\n";
     return 0;
 }

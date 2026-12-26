@@ -229,7 +229,7 @@ world: type = {
 
     run: (inout this, line: std::string) -> std::string = {
         words: std::vector<std::string> = ();
-        in: std::istringstream = (line);
+        in := std::istringstream(line);
         w: std::string = ();
         while in >> w { words.push_back(w); }
         if words.empty() { return "Pardon?"; }
@@ -272,7 +272,7 @@ go sideways
 
 quit
 look)";
-    lines: std::istringstream = (std::string(script));
+    lines := std::istringstream(std::string(script));
     line: std::string = ();
     while !w.done && std::getline(lines, line) {
         std::cout << "> (line)$\n(w.run(line))$\n";

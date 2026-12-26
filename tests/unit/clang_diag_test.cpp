@@ -137,7 +137,7 @@ auto codes(const std::vector<cppfrontier::compiled_diagnostic>& diagnostics) -> 
 
 TEST_CASE("a last use moved past a holder whose unknown Cpp1 class may point into it is an error",
           "[clang-diag][last-use]") {
-    const auto diagnostics = holder_diagnostics("struct holder { const char* p; };", "h: holder = (s.c_str());");
+    const auto diagnostics = holder_diagnostics("struct holder { const char* p; };", "h: holder = (s.c_str(),);");
     REQUIRE(diagnostics.size() == 1);
     CHECK(diagnostics.front().code == "unknown-holder-last-use");
     CHECK(diagnostics.front().span.begin.line == 6);
@@ -160,7 +160,7 @@ TEST_CASE("an unknown Cpp1 class that may point is found as a part of a holder's
     const auto pair = holder_diagnostics("struct holder { const char* p; };",
                                          "h: std::pair<int, holder> = (1, holder(s.c_str()));");
     CHECK(codes(pair) == std::vector<std::string>{"unknown-holder-last-use"});
-    const auto view_member = holder_diagnostics("struct holder { std::string_view v; };", "h: holder = (s);");
+    const auto view_member = holder_diagnostics("struct holder { std::string_view v; };", "h: holder = (s,);");
     CHECK(codes(view_member) == std::vector<std::string>{"unknown-holder-last-use"});
     const auto base = holder_diagnostics("struct pointing { const char* p; };\nstruct holder : pointing {};",
                                          "h: holder = (); h.p = s.c_str();");
@@ -188,15 +188,15 @@ TEST_CASE("a smart pointer to a class with a virtual function is decided by the 
 
 TEST_CASE("a last use moved past a holder that owns its data, or that cpp2::owns_data describes, is no error",
           "[clang-diag][last-use]") {
-    CHECK(holder_diagnostics("struct holder { int n; };", "h: holder = (unchecked_narrow<int>(s.ssize()));").empty());
-    CHECK(holder_diagnostics("struct holder { std::string text; };", "h: holder = (s);").empty());
+    CHECK(holder_diagnostics("struct holder { int n; };", "h: holder = (unchecked_narrow<int>(s.ssize()),);").empty());
+    CHECK(holder_diagnostics("struct holder { std::string text; };", "h: holder = (s,);").empty());
     CHECK(holder_diagnostics("struct holder { const char* p; };\n"
                              "template <> struct cpp2::owns_data<holder> : std::true_type {};",
-                             "h: holder = (s.c_str());")
+                             "h: holder = (s.c_str(),);")
               .empty());
     CHECK(holder_diagnostics("struct holder { const char* p; };\n"
                              "template <> struct cpp2::owns_data<holder> : std::false_type {};",
-                             "h: holder = (s.c_str());")
+                             "h: holder = (s.c_str(),);")
               .empty());
     // The translator knows that a view refers: the last use copies.
     CHECK(holder_diagnostics("", "h: std::string_view = s;").empty());
@@ -208,7 +208,7 @@ TEST_CASE("an unknown Cpp1 holder's last use is reported only where the use may 
         return cppfrontier::test::compile_phrased(R"(struct holder { const char* p; };
 main: () = {
     )" + local + R"(
-    h: holder = (s.data());
+    h: holder = (s.data(),);
     )" + use + R"(
     std::cout << h.p << "\n";
 }
@@ -218,7 +218,7 @@ main: () = {
     CHECK(codes(cppfrontier::test::compile_phrased(R"(struct holder { const char* p; };
 main: () = {
     s: std::optional<std::string> = ("a string long enough to live on the heap");
-    h: holder = (s*.c_str());
+    h: holder = (s*.c_str(),);
     t := s.value();
     std::cout << t << h.p << "\n";
 }
@@ -239,7 +239,7 @@ TEST_CASE("a forwarding reference parameter moves an unknown Cpp1 holder's last 
         return codes(cppfrontier::test::compile_phrased("struct holder { const char* p; };\n" + functions + R"(
 main: () = {
     s: std::string = "a string long enough to live on the heap";
-    h: holder = (s.data());
+    h: holder = (s.data(),);
     )" + use + R"(
     std::cout << h.p << "\n";
 }
@@ -265,7 +265,7 @@ TEST_CASE("translation without Clang moves a last use past an unknown Cpp1 holde
 take: (copy s: std::string) = std::cout << s.size() << "\n";
 main: () = {
     s: std::string = "a string long enough to live on the heap";
-    h: holder = (s.c_str());
+    h: holder = (s.c_str(),);
     take(s);
     std::cout << h.p << "\n";
 }
@@ -279,7 +279,7 @@ TEST_CASE("a copy std::as_const(s) at a last use is unmoved with and without Cla
 take: (copy s: std::string) = std::cout << s.size() << "\n";
 main: () = {
     s: std::string = "a string long enough to live on the heap";
-    h: holder = (s.c_str());
+    h: holder = (s.c_str(),);
     take(std::as_const(s));
     std::cout << h.p << "\n";
 }
@@ -295,7 +295,7 @@ TEST_CASE("copy x is a new object, which leaves a last use and a holder alone", 
 take: (copy s: std::string) = std::cout << s.size() << "\n";
 main: () = {
     s: std::string = "a string long enough to live on the heap";
-    h: holder = (s.c_str());
+    h: holder = (s.c_str(),);
     take(copy s);
     t := (copy s);
     std::cout << h.p << t << "\n";
@@ -309,7 +309,7 @@ main: () = {
 
 TEST_CASE("owning-last-use copies at a last use that an unknown Cpp1 holder may refer to, which is no error",
           "[clang-diag][last-use][experiments]") {
-    CHECK(holder_diagnostics("struct holder { const char* p; };", "h: holder = (s.c_str());", "owning-last-use")
+    CHECK(holder_diagnostics("struct holder { const char* p; };", "h: holder = (s.c_str(),);", "owning-last-use")
               .empty());
 }
 
@@ -319,7 +319,7 @@ TEST_CASE("a holder made from a holder of an unknown Cpp1 class that may point i
 take: (copy s: std::string) = std::cout << s.size() << "\n";
 main: () = {
     s: std::string = "a string long enough to live on the heap";
-    h: holder = (s.c_str());
+    h: holder = (s.c_str(),);
     o: std::optional<holder> = (h);
     take(s);
     std::cout << o*.p << "\n";
@@ -335,7 +335,7 @@ main: () = {
 take: (copy s: std::string) = std::cout << s.size() << "\n";
 main: () = {
     s: std::string = "a string long enough to live on the heap";
-    h: holder = (s.c_str());
+    h: holder = (s.c_str(),);
     o: std::string = (h.p);
     take(s);
     std::cout << o << "\n";

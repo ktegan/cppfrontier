@@ -127,7 +127,7 @@ buffer: type = {
 
 count_words: (text: std::string) -> std::map<std::string, int> = {
     counts: std::map<std::string, int> = ();
-    in: std::istringstream = (text);
+    in := std::istringstream(text);
     w: std::string = ();
     while in >> w { counts[w]++; }
     return counts;

@@ -164,4 +164,28 @@ auto roots_of(const std::vector<expression_token>& tokens, const expression& ope
     return roots;
 }
 
+auto constructs_type(const type_id& type, const std::vector<expression_token>& tokens,
+                     const expression& value) -> bool {
+    const auto& call = ungrouped(tokens, value);
+    if (call.kind != expression_kind::call) return false;
+    const auto& callee = call.children.front();
+    auto named = std::string{};
+    for (auto index = callee.first; index < callee.last; ++index) named += tokens[index].text;
+    auto declared = type.text;
+    std::erase_if(declared, [](char value) { return value == ' ' || value == '\n'; });
+    return named == declared;
+}
+
+auto constructs_object(const initialized_parameter& value) -> bool {
+    const auto& type = value.value.type;
+    const auto passing = value.value.passing;
+    if (type.is_wildcard() || (passing != passing_style::in &&
+            ((passing != passing_style::move && passing != passing_style::forward) || type.core().is_wildcard()))) {
+        return false;
+    }
+    const auto& tree = value.initializer.tree();
+    return tree.root.children.size() == 1 && (is_list_group(tree.tokens, tree.root.children.front()) ||
+                                              constructs_type(type, tree.tokens, tree.root.children.front()));
+}
+
 }

@@ -82,7 +82,7 @@ store: <Cs...: type> type = {
     data: std::tuple<std::map<int, Cs>...> = ();
     next: int = 0;
 
-    create: (inout this) -> int = next++;
+    create: (inout this) -> int = { next++; return next; }
 
     put: <C> (inout this, id: int, c: C) = {
         _ = std::get<std::map<int, C>>(data).insert_or_assign(id, c);

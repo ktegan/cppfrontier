@@ -1,9 +1,0 @@
-// Safety checks, "Unsequenced increments": the uses in a string interpolation
-// are not compared with the expression around it, nor with those in another
-// interpolation, whose value is computed by a call of its own.
-main: () = {
-    i := 1;
-    s: std::string = "(i++)$" + "(i)$";
-    t: std::string = "a" + "(i)$" + "(i++)$";
-    std::cout << s.size() << t.size() << i << "\n";
-}

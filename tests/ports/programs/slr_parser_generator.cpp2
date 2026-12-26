@@ -197,7 +197,7 @@ tables: @struct type = {
 
 build_tables: (g: grammar) -> tables = {
     t: tables = ();
-    t.states.push_back(closure(g, :item_set = (item(0, 0))));
+    t.states.push_back(closure(g, :item_set = (item(0, 0),)));
     symbols: std::set<symbol> = g.terminals();
     for g.prods do (p) { _ = symbols.insert(p.lhs); }
     _ = symbols.erase("$");
@@ -264,7 +264,7 @@ lex: (src: std::string) -> std::vector<token> = {
 
 parse: (g: grammar, t: tables, src: std::string) -> std::variant<double, std::string> = {
     toks := lex(src);
-    states: std::vector<int> = (0);
+    states: std::vector<int> = (0,);
     values: std::vector<double> = ();
     pos := 0;
     loop: while true {
@@ -304,16 +304,16 @@ parse: (g: grammar, t: tables, src: std::string) -> std::variant<double, std::st
 
 main: () = {
     g: grammar = ("S");
-    _ = g.add("S", :std::vector<symbol> = ("E"))
+    _ = g.add("S", :std::vector<symbol> = ("E",))
         .add("E", :std::vector<symbol> = ("E", "+", "T"))
         .add("E", :std::vector<symbol> = ("E", "-", "T"))
-        .add("E", :std::vector<symbol> = ("T"))
+        .add("E", :std::vector<symbol> = ("T",))
         .add("T", :std::vector<symbol> = ("T", "*", "F"))
         .add("T", :std::vector<symbol> = ("T", "/", "F"))
-        .add("T", :std::vector<symbol> = ("F"))
+        .add("T", :std::vector<symbol> = ("F",))
         .add("F", :std::vector<symbol> = ("(", "E", ")"))
         .add("F", :std::vector<symbol> = ("-", "F"))
-        .add("F", :std::vector<symbol> = ("num"));
+        .add("F", :std::vector<symbol> = ("num",));
 
     first := g.first_sets();
     follow := g.follow_sets(first);

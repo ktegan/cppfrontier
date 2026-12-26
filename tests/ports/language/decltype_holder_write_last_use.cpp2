@@ -17,7 +17,7 @@ set: <T> (inout r: T, x: T) = { r = x; }
 
 swapped: <T> (copy o: T) = {
     p := o*.data();
-    w: std::vector<int> = (1);
+    w: std::vector<int> = (1,);
     q: decltype(p) = w.data();
     std::swap(q, p);
     _ = p;

@@ -67,7 +67,8 @@ signal: <Args...: type> type = {
     connect: (inout this, f: std::function<void(Args...)>) -> connection = connect(f, 0);
 
     connect: (inout this, f: std::function<void(Args...)>, priority: int) -> connection = {
-        st := std::make_shared<connection_state>(true, next_id++);
+        next_id++;
+        st := std::make_shared<connection_state>(true, next_id);
         slots.push_back(slot(st, f, priority));
         std::stable_sort(slots.begin(), slots.end(), :(a: slot, b: slot) -> bool = a.priority > b.priority);
         return connection(st);
@@ -199,7 +200,7 @@ main: () -> int = {
     ping: sig::signal<> = ();
     pings := 0;
     {
-        sc: sig::scoped_connection = (ping.connect(:() = pings&$*++));
+        sc: sig::scoped_connection = (ping.connect(:() = { pings&$*++; }));
         _ = ping.emit();
         _ = ping.emit();
     }

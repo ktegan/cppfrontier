@@ -85,13 +85,13 @@ blocking_queue: <T> type = {
 
     push: (inout this, move v: T) = {
         {
-            _: std::lock_guard<std::mutex> = (mtx);
+            lock := std::lock_guard<std::mutex>(mtx);
             items.push_back(move v);
         }
         cv.notify_one();
     }
     pop: (inout this) -> std::optional<T> = {
-        lock: std::unique_lock<std::mutex> = (mtx);
+        lock := std::unique_lock<std::mutex>(mtx);
         cv.wait(lock, :() -> bool = this&$*.closed || !this&$*.items.empty());
         if items.empty() { return std::nullopt; }
         v: std::optional<T> = (move items.front());
@@ -100,7 +100,7 @@ blocking_queue: <T> type = {
     }
     close: (inout this) = {
         {
-            _: std::lock_guard<std::mutex> = (mtx);
+            lock := std::lock_guard<std::mutex>(mtx);
             closed = true;
         }
         cv.notify_all();

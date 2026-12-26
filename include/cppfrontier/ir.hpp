@@ -335,6 +335,14 @@ enum class return_form : std::uint8_t {
     return declaration.body.empty() ? return_form::implicit_void : return_form::implicit_deduced;
 }
 
+[[nodiscard]] inline auto has_void_return(const ir_declaration& declaration) noexcept -> bool {
+    const auto form = return_form_of(declaration);
+    // `main: () = expr;` returns nothing, as `main: () = { expr; }` does.
+    return form == return_form::implicit_void ||
+        (form == return_form::implicit_deduced && declaration.is_entry_point) ||
+        (form == return_form::declared && declaration.type.is_void());
+}
+
 // Whether a use of the function needs its definition first, since Cpp1
 // deduces the result type from its body, also one declared `-> const _` or
 // `-> *_`.

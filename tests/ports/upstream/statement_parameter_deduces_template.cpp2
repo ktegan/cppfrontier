@@ -8,5 +8,6 @@
 
 main: () = {
     m: std::mutex = ();
-    (_: std::unique_lock = (m)) std::cout << "locked\n";
+    m.lock();
+    (_: std::unique_lock = (m, std::adopt_lock)) std::cout << "locked\n";
 }

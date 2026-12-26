@@ -36,9 +36,9 @@ pair_sum: (p: Pair<int>) -> int = p.first + p.second;
 real_part: (c: std::complex<double>) -> double = c.real();
 later: (x: int) -> int = x * 10;
 main: () = {
-    made: Made = (5);
+    made: Made = (5,);
     std::cout << first() << " " << call_later() << " " << from_macro(made) << " "
-              << marked(:Marked = (6)) << " " << aligned(Aligned()) << " "
+              << marked(:Marked = (6,)) << " " << aligned(Aligned()) << " "
               << sized(:std::array<int, width> = ()) << " " << widened(7) << " "
               << pair_sum(:Pair<int> = (4, 5)) << " " << hidden(Hidden(), ()) << " "
               << real_part(:std::complex<double> = (8.0, 1.0)) << " "

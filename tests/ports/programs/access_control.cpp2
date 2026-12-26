@@ -118,7 +118,7 @@ policy: type = {
 main: () = {
     pol: policy = ();
     pol.add_role(role("viewer", perm::read));
-    pol.add_role(role("editor", perm::write | perm::share, :std::vector<std::string> = ("viewer")));
+    pol.add_role(role("editor", perm::write | perm::share, :std::vector<std::string> = ("viewer",)));
     pol.add_role(role("moderator", perm::remove, :std::vector<std::string> = ("editor", "viewer")));
     pol.add_role(role("root", perm::admin));
     pol.assign("ana", "viewer");

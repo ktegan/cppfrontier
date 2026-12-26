@@ -42,7 +42,7 @@ promise: <T: type> type = {
 }
 
 scheduler: type = {
-    queue: std::priority_queue<event, std::vector<event>, std::function<(a: event, b: event) -> bool>> = (later);
+    queue: std::priority_queue<event, std::vector<event>, std::function<(a: event, b: event) -> bool>> = std::priority_queue<event, std::vector<event>, std::function<(a: event, b: event) -> bool>>(later);
     now: time_point = 0;
     seq: i64 = 0;
     trace: std::vector<std::string> = ();

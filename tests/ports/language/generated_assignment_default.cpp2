@@ -7,10 +7,10 @@
 // as `m = M::value_type{a, b}`, also through an alias or a template parameter:
 // so a `std::atomic<int>` set from `(4)` or `()`, a
 // type with only a converting assignment, and `std::chrono::seconds`, whose
-// constructor from an integer is explicit, are all set. A
+// explicit constructor the default names, are all set. A
 // `std::vector<std::any>` default `(v)` copies `v` rather than making a
 // one-element vector, also when the constructor sets it by a leading
-// `m = (v);`.
+// `m = v;`.
 #include <any>
 #include <atomic>
 #include <chrono>
@@ -20,7 +20,7 @@
 
 struct only_converting {
     int v;
-    explicit only_converting(int i) : v{i} { }
+    only_converting(int i) : v{i} { }
     only_converting(only_converting const&) = delete;
     auto operator=(only_converting const&) -> only_converting& = delete;
     auto operator=(int i) -> only_converting& { v = i * 10; return *this; }
@@ -48,15 +48,15 @@ holder: type = {
     public zeroed: std::atomic<int> = ();
     public aliased: counter = (6);
     public named: std::atomic_int = ();
-    public delay: std::chrono::seconds = (2);
+    public delay: std::chrono::seconds = std::chrono::seconds(2);
     public converted: only_converting = (7);
     public pair: std::pair<int, int> = (1, 2);
     public copied: std::vector<std::any> = (items);
-    public later: std::chrono::seconds = 6;
+    public later: std::chrono::seconds = std::chrono::seconds(6);
     public kept: only_converting = 2;
     public nested: std::vector<std::vector<int>> = ((1, 2));
     public led: std::vector<std::any> = ();
-    operator=: (out this, id: int) = { led = (items); std::cout << "set " << id << "\n"; }
+    operator=: (out this, id: int) = { led = items; std::cout << "set " << id << "\n"; }
 }
 
 main: () = {

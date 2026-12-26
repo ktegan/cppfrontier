@@ -28,6 +28,8 @@ auto check_unmarked_out_arguments(const ir_program& program, const known_types& 
                                   std::vector<diagnostic>& diagnostics) -> void;
 auto check_pattern_name_writes(const ir_program& program, const scope_model& scopes,
                                std::vector<diagnostic>& diagnostics) -> void;
+auto check_increment_values(const ir_program& program, const scope_model& scopes,
+                            std::vector<diagnostic>& diagnostics) -> void;
 auto check_uncaptured_names(const ir_program& program, const scope_model& scopes,
                             const name_table& names, std::vector<diagnostic>& diagnostics)
     -> void;

@@ -1,12 +1,13 @@
 // Source: expressions.md "Captures" and the postfix operators of
 // expressions.md: a capture `$` follows a postfix expression, so it captures
-// the expression its postfix operators end, `x++$` as `(x++)$`, also `x--$`
-// and `x~$`. The increment is evaluated where the function expression is
-// written.
+// the expression its postfix operators end, `x~$` as `(x~)$` and `p*$` as
+// `(p*)$`, evaluated where the function expression is written.
 main: () = {
     x := 1;
-    f := :() -> int = x++$;
-    g := :() -> int = (x++)$ * 10;
-    h := :() -> int = x--$ * 100 + x~$;
+    p := x&;
+    f := :() -> int = x~$;
+    g := :() -> int = (x~)$ * 10;
+    h := :() -> int = p*$ * 100 + x~$;
+    x = 5;
     std::cout << f() << " " << g() << " " << h() << " " << x << "\n";
 }

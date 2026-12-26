@@ -4,7 +4,7 @@
 // type after itself. Upstream: translates it.
 symbol: @value type = {
     public name: std::string = ();
-    operator=: (out this, n: std::string_view) = { name = n; }
+    operator=: (out this, n: std::string_view) = { name = std::string(n); }
 }
 pair_of: @copyable type = {
     public n: int = 0;

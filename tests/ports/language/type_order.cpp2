@@ -30,5 +30,5 @@ main: () = {
     d: D = ();
     std::cout << a.b.v << a.c.w << A::k << a.sum() << d.e.f << "\n";
     g: G = ();
-    std::cout << size_of(g.v) << g.v[0].e << first(:Wrap<int> = (7)) << "\n";
+    std::cout << size_of(g.v) << g.v[0].e << first(:Wrap<int> = (7,)) << "\n";
 }

@@ -1,0 +1,24 @@
+// `x++` and `x--` where nothing uses a value (LANGUAGE.md, "`++` and `--`"):
+// a statement, a `next` clause and its items, a discard, a fold over the
+// comma of a statement, one that another changes in turn, the body of a
+// function that returns nothing, and an operand that is not evaluated.
+bump: (inout x: int) -> void = x++;
+bump_all: (inout xs...: _) = { (xs++ , ...); }
+main: () = {
+    n := 0;
+    n++;
+    (n++);
+    _ = n++;
+    n++--;
+    v: std::vector<int> = (1, 2);
+    v[0]++;
+    p := n&;
+    p*++;
+    p*.bump();
+    i := 0;
+    while i < 3 next i++ { }
+    for v next (i++, n--) do (e) { std::cout << e << " "; }
+    bump_all(v[0], v[1]);
+    x: std::remove_reference_t<decltype(n++)> = n;
+    std::cout << x << " " << i << " " << v[0] << " " << v[1] << "\n";
+}

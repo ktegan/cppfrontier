@@ -159,8 +159,8 @@ count_nodes: (e: E) -> (total: int, leaves: int) = {
     kids: std::vector<E> = inspect e* -> std::vector<E> {
         is Expr::Add(l, r) = (l, r);
         is Expr::Mul(l, r) = (l, r);
-        is Expr::Pow(b, _) = (b);
-        is Expr::Neg(inner) = (inner);
+        is Expr::Pow(b, _) = (b,);
+        is Expr::Neg(inner) = (inner,);
         is _ = ();
     };
     if kids.empty() { leaves = 1; }

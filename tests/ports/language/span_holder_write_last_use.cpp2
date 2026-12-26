@@ -9,7 +9,7 @@ take: (copy s: std::string) -> std::size_t = s.size();
 fill: (sp: std::span<std::string_view>, s: std::string) = { sp[0] = s; }
 main: () = {
     s: std::string = "a string written through a span element";
-    views: std::vector<std::string_view> = (1);
+    views: std::vector<std::string_view> = std::vector<std::string_view>(1);
     sp := std::span(views);
     sp[0] = s;
     ns := take(s);
@@ -23,13 +23,13 @@ main: () = {
     std::cout << nt << " [" << words[0] << "]\n";
 
     u: std::string = "a string a function writes through a span";
-    more: std::vector<std::string_view> = (1);
+    more: std::vector<std::string_view> = std::vector<std::string_view>(1);
     fill(more, u);
     nu := take(u);
     std::cout << nu << " [" << more[0] << "]\n";
 
     w: std::string = "a string written through a span local given";
-    last: std::vector<std::string_view> = (1);
+    last: std::vector<std::string_view> = std::vector<std::string_view>(1);
     lsp := std::span(last);
     fill(lsp, w);
     nw := take(w);

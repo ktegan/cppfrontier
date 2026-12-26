@@ -229,12 +229,12 @@ solver: type = {
 parse_cnf: (text: std::string) -> (nvars: int, cs: std::vector<clause>) = {
     nvars = 0;
     cs = ();
-    in: std::istringstream = (text);
+    in := std::istringstream(text);
     line: std::string = ();
     while std::getline(in, line) {
         if line.empty() || line[0] == 'c' { continue; }
         if line[0] == 'p' {
-            ss: std::istringstream = (line);
+            ss := std::istringstream(line);
             p: std::string = ();
             fmt: std::string = ();
             ncl := 0;
@@ -242,7 +242,7 @@ parse_cnf: (text: std::string) -> (nvars: int, cs: std::vector<clause>) = {
             assert(p == "p" && fmt == "cnf" && ncl >= 0);
             continue;
         }
-        ss: std::istringstream = (line);
+        ss := std::istringstream(line);
         tok: std::string = ();
         cur: std::vector<lit> = ();
         while ss >> tok {

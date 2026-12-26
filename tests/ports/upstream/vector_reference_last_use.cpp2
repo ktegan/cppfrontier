@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 main: () = {
-    v: std::vector<std::string> = ("a string that is on the heap");
+    v: std::vector<std::string> = ("a string that is on the heap",);
     r: std::vector<std::string>::reference = v[0];
     t := r;
     std::cout << t << v[0].empty() << "\n";

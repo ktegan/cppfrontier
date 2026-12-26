@@ -129,8 +129,8 @@ graph: <V, W> type requires weight_like<W> = {
 
     bfs_levels: (this, src: V) -> std::vector<std::vector<V>> = {
         levels: std::vector<std::vector<V>> = ();
-        seen: std::set<V> = (src);
-        frontier: std::vector<V> = (src);
+        seen: std::set<V> = (src,);
+        frontier: std::vector<V> = (src,);
         while !frontier.empty() {
             levels.push_back(frontier);
             next_level: std::vector<V> = ();
