@@ -316,6 +316,12 @@ auto no_viable_call(const clang_report_group& all, node_kind) -> phrased {
                         "' is passed to an 'out' parameter, which sets it - write 'out' before it",
                     .at = phrased::place::argument, .argument = index};
         }
+        if (std::ranges::find(note->out_types, 3u) != note->out_types.end()) {
+            return {.code = "out-argument",
+                    .message = "argument " + std::to_string(index + 1) + " of '" + name +
+                        "' is written 'out', and its parameter is not 'out' - remove the 'out'",
+                    .at = phrased::place::argument, .argument = index};
+        }
         return {.code = "argument-conversion",
                 .message = "argument " + std::to_string(index + 1) + " of '" + name + "' has type " +
                     shown(*note, 3) + ", which does not convert to " + shown(*note, 4),

@@ -383,7 +383,7 @@ that caused it.
 | `operator-overload` | an overload of an operator Cpp2 does not allow overloading | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): `&&`, `\|\|`, `,` and unary `&` |
 | `ordered-floating-member` | a memberwise `operator<=>` over a floating-point member | [LANGUAGE.md, Metafunctions](LANGUAGE.md#metafunctions): `@ordered`, `@weakly_ordered` and `@value` |
 | `ordered-return-type` | an `operator<=>` that does not return an ordering |  |
-| `out-argument` | an `out` argument that is not an object | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): `out` arguments |
+| `out-argument` | an `out` argument that is not an object, or whose parameter is not `out` | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): `out` arguments |
 | `out-argument-twice` | an object passed `out` more than once in one expression | [LANGUAGE.md, Initialization](LANGUAGE.md#initialization): `out` arguments |
 | `out-parameter-default` | an `out` parameter with a default argument | [UPSTREAM_DIFFERENCES.md, Rejected where upstream accepts](UPSTREAM_DIFFERENCES.md#rejected-where-upstream-accepts) |
 | `out-parameter-pack` | an `out` parameter pack | [LANGUAGE.md, Functions and parameters](LANGUAGE.md#functions-and-parameters): Typed `out` parameters |

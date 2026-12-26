@@ -371,7 +371,7 @@ operator-name an operator name on a declaration that is not a function
 operator-overload an overload of an operator Cpp2 does not allow overloading
 ordered-floating-member a memberwise `operator<=>` over a floating-point member
 ordered-return-type an `operator<=>` that does not return an ordering
-out-argument an `out` argument that is not an object
+out-argument an `out` argument that is not an object, or whose parameter is not `out`
 out-argument-twice an object passed `out` more than once in one expression
 out-parameter-default an `out` parameter with a default argument
 out-parameter-pack an `out` parameter pack

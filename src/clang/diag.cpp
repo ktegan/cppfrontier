@@ -17,6 +17,7 @@
 #include <clang/Basic/DiagnosticSema.h>
 #include <clang/Basic/SourceManager.h>
 #include <clang/Basic/TokenKinds.h>
+#include <clang/Sema/Overload.h>
 #include <clang/Sema/Sema.h>
 #include <llvm/ADT/SmallString.h>
 
@@ -659,7 +660,25 @@ auto diag_translator::ufcs_reports(const clang_report_group& group) -> std::arra
         }
         else if (isa<UnresolvedLookupExpr>(callee)) passed.insert(passed.begin(), object);
         else continue;
-        if (callee != nullptr) static_cast<void>(sema_->BuildCallExpr(nullptr, callee, location, passed, location));
+        // Clang words the failed call of a lone member function in its own way;
+        // as a candidate, it gives the reason that one of several would.
+        const auto* lone = dyn_cast_or_null<MemberExpr>(callee);
+        auto* method = lone != nullptr ? dyn_cast<CXXMethodDecl>(lone->getMemberDecl()) : nullptr;
+        if (method != nullptr) {
+            auto candidates = OverloadCandidateSet{location, OverloadCandidateSet::CSK_Normal};
+            sema_->AddMethodCandidate(lone->getFoundDecl(), object->getType(), object->Classify(*context_),
+                                      passed, candidates);
+            auto best = OverloadCandidateSet::iterator{};
+            if (candidates.BestViableFunction(*sema_, location, best) == OR_No_Viable_Function) {
+                candidates.NoteCandidates(
+                    PartialDiagnosticAt{location, sema_->PDiag(diag::err_ovl_no_viable_member_function_in_call)
+                                                      << method->getDeclName()},
+                    *sema_, OCD_AllCandidates, passed);
+            }
+        }
+        else if (callee != nullptr) {
+            static_cast<void>(sema_->BuildCallExpr(nullptr, callee, location, passed, location));
+        }
         std::ranges::move(groups_, std::back_inserter(result[member != nullptr ? 0 : 1]));
         groups_.clear();
     }

@@ -3519,7 +3519,8 @@ leaves open.
 - **`out` arguments** are written `f(out a)`. `out` applies to the whole
   argument and passes its address, so the argument names an object, a name
   or a postfix chain from one (`out v[i]`, `out p*`, `out r(v)`); one that
-  applies another operator, `f(out y + 1)`, is `out-argument`. The word is
+  applies another operator, `f(out y + 1)`, is `out-argument`, as is `out`
+  before an argument whose parameter is not `out`. The word is
   required, so that the call shows what it sets: `init(a)` for
   `init: (out x: int)` is `unmarked-out-argument`, initialized or not, also
   in a call through a pointer of a function type or a local that `init&`
