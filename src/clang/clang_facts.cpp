@@ -124,6 +124,11 @@ auto clang_facts::effect(decl_ref function, bool dispatched) const -> body_effec
     return dispatched ? effects_->without_body(found->second) : effects_->of(found->second);
 }
 
+auto clang_facts::cleared_by_end(type_ref value) const -> std::vector<std::string> {
+    const auto* record = QualType::getFromOpaquePtr(types_[value].clang_type).getCanonicalType()->getAsCXXRecordDecl();
+    return effects_ && record ? effects_->cleared_by_end(*record) : std::vector<std::string>{};
+}
+
 auto clang_facts::declaration(const cpp2_ref& name, context_id context) const -> std::optional<decl_ref> {
     const auto* value = single(name, context);
     if (!value || !value->resolved) return std::nullopt;

@@ -68,7 +68,7 @@ auto within_loan(loan base, const loan& value) -> loan {
     }
     base.position = base.position || value.position;
     base.placed = base.placed || value.placed;
-    base.captured = base.captured || value.captured;
+    if (base.captured == loan::capture::none) base.captured = value.captured;
     if (base.view == nullptr) base.view = value.view;
     base.kept = base.kept || value.kept;
     base.returned = base.returned || value.returned;

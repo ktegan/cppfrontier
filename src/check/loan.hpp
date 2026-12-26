@@ -35,8 +35,10 @@ struct loan final {
     std::uint8_t referent = 0;
     bool placed = false;
     std::uint8_t handled = 0;
-    // A borrow that a function expression's capture of an address, `x&$`, holds.
-    bool captured = false;
+    // How a function expression captured a borrow it holds: an address, `x&$`,
+    // a view by value, `v$`, or the object of the member function it is in, `this`.
+    enum class capture : std::uint8_t { none, address, view, object };
+    capture captured = capture::none;
     // The by-value capture, `x$`, of a parameter's view that holds it, with
     // `-view-capture-warnings`.
     const expression_text* view = nullptr;

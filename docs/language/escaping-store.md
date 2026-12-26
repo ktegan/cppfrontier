@@ -74,9 +74,23 @@ after `remember` returns.
   A callee with no body known here may store a borrow of each reference,
   pointer or borrow argument into each other argument it may change, a
   report resting on which is a warning (invalidated-view.md, Severity).
-- A Cpp2 store into a namespace-scope object is followed when the object
-  is declared in Cpp2 and named without `::`; one into an object declared
-  in Cpp1 is not.
+- A store into a namespace-scope object is followed however the object is
+  declared or named, `numbers`, `events::seen` or a Cpp1 `registry`.
+- A store that a function makes into a namespace-scope or `static` object
+  is one its caller makes, of what the arguments and the object refer into
+  there: `add: (p: *const int) = { numbers.push_back(p); }` stores a
+  borrow of `x` in `numbers` for `add(x&)`, as does a constructor for the
+  object it makes, and a member function that stores a function expression
+  capturing `this`, for its object. So it is through any number of calls.
+- A function takes away what its caller stored in a namespace-scope or
+  `static` object when its body, or that of a function it calls, may do so
+  on some path, as `drop: () = { if !numbers.empty() { numbers.pop_back(); } }`.
+  So does the end of a local whose class has such a destructor, or a
+  member or base with one, as a scope guard: neither
+  `numbers.push_back(x&)` after `g: clearing = ();`, nor a constructor
+  that stores what its own destructor takes away, is reported. Nor is a
+  store by a constructor whose class has a destructor that is not known
+  here or calls a function with no body known here.
 - An object ends with the function when it is a local, other than a
   `static` one, a capture or a named return value, or a parameter taken by
   value. What it owns through a smart pointer, `p.get()`, may be moved or

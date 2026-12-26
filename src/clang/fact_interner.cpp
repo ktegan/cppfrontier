@@ -287,6 +287,7 @@ auto fact_interner::decl_ref_of(const Decl* declaration) -> std::optional<decl_r
     }
     if (const auto* parent = dyn_cast<TagDecl>(declaration->getDeclContext())) entry.parent = decl_ref_of(parent);
     entry.field = isa<FieldDecl>(declaration);
+    if (const auto* variable = dyn_cast<VarDecl>(declaration)) entry.global = variable->hasGlobalStorage();
     if (const auto* bound = dyn_cast<BindingDecl>(declaration)) entry.element = element_of(bound);
     if (const auto at = offsets_.offset(location)) declarations_.emplace_back(result_.decls_.size(), *at);
     result_.decls_.push_back(std::move(entry));

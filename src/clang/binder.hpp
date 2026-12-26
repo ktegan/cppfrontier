@@ -126,6 +126,7 @@ public:
         -> std::optional<bool> override;
     // Read from the body while Clang's AST lives, once per function.
     [[nodiscard]] auto effect(decl_ref function, bool dispatched) const -> body_effect override;
+    [[nodiscard]] auto cleared_by_end(type_ref value) const -> std::vector<std::string> override;
     // The class whose objects values of `value` are, through references and
     // cv-qualifiers, by its canonical Cpp1 spelling; empty for another type.
     [[nodiscard]] auto class_key(type_ref value) const -> const std::string&;

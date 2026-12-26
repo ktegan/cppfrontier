@@ -80,6 +80,9 @@ public:
     [[nodiscard]] auto of(const clang::FunctionDecl* function) -> const body_effect&;
     // The effect of a call of `function` that runs no body known here.
     [[nodiscard]] auto without_body(const clang::FunctionDecl* function) -> const body_effect&;
+    // The namespace-scope and static objects that the destructors of a `record` object, its bases' and its
+    // members' clear (`body_effect::clears`); in `any`, whether one outside `std` may clear any of them.
+    [[nodiscard]] auto cleared_by_end(const clang::CXXRecordDecl& record, bool* any = nullptr) -> std::vector<std::string>;
 
     [[nodiscard]] auto shapes() -> type_shape& { return shapes_; }
 

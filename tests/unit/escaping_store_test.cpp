@@ -71,6 +71,31 @@ main: () = { }
     CHECK(hinted(source) == std::vector<std::uint32_t>{11, 16, 22});
 }
 
+TEST_CASE("a stored function expression is told how to capture a copy", "[escaping-store]") {
+    const auto result = cppfrontier::test::translate_typed(R"(calls: std::vector<std::function<() -> std::size_t>> = ();
+box: type = {
+    limit: std::size_t = 1;
+    operator=: (out this) = { }
+    connect: (this) = { calls.push_back(:() -> std::size_t = this.limit); }
+}
+object: () = {
+    b: box = ();
+    b.connect();
+}
+view: () = {
+    s: std::string = "a string long enough to live on the heap";
+    v: std::string_view = s;
+    calls.push_back(:() -> std::size_t = v$.size());
+}
+main: () = { }
+)", cppfrontier::translation_options{});
+    REQUIRE(result.diagnostics.size() == 2);
+    CHECK(result.diagnostics[0].span.begin.line == 9);
+    CHECK(result.diagnostics[0].message.ends_with(", or capture one ('this.x$' rather than 'this.x')"));
+    CHECK(result.diagnostics[1].span.begin.line == 14);
+    CHECK(result.diagnostics[1].message.ends_with(", or capture one ('to_owned(x)$' rather than 'x$')"));
+}
+
 TEST_CASE("a borrow stored into a local, a loop parameter's element or from an owner moved out does not escape",
           "[escaping-store]") {
     CHECK(escapes(R"(local: (inout v: std::vector<std::string_view>) = {

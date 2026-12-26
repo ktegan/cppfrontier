@@ -1,0 +1,87 @@
+// docs/language/escaping-store.md: a borrow that a function called from here
+// stores into a namespace-scope object, declared in Cpp2 or Cpp1, is
+// rejected (escaping-borrow) when it is still there as the caller's object
+// ends: stored by a function, one it calls, a template, a function
+// expression, a constructor or a member function that captures `this`.
+// errors-from: clang
+// expect-error: (46,5): error: this stores a borrow of x in numbers, which outlives the function, while x ends with it
+// expect-error: (50,5): error: this stores a borrow of x in numbers, which outlives the function
+// expect-error: (54,5): error: this stores a borrow of x in numbers, which outlives the function
+// expect-error: (59,5): error: this stores a borrow of x in numbers, which outlives the function
+// expect-error: (63,5): error: this stores a borrow of s in names, which outlives the function
+// expect-error: (67,5): error: this stores a borrow of b in callbacks, which outlives the function
+// expect-error: (71,5): error: this stores a borrow of x in numbers, which outlives the function
+// expect-error: (76,5): error: this stores a borrow of x in seen, which outlives the function
+// expect-error: (80,5): error: this stores a borrow of x in registry, which outlives the function
+// expect-error: (84,5): error: this stores a borrow of x in numbers, which outlives the function
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+std::vector<int const*> registry;
+
+numbers: std::vector<*const int> = ();
+names: std::vector<std::string_view> = ();
+callbacks: std::vector<std::function<() -> int>> = ();
+events: namespace = {
+    seen: std::vector<*const int> = ();
+    note: (p: *const int) = { seen.push_back(p); }
+}
+add: (p: *const int) = { numbers.push_back(p); }
+add_twice: (p: *const int) = { add(p); add(p); }
+add_any: (p) = { numbers.push_back(p); }
+name: (v: std::string_view) = { names.push_back(v); }
+button: type = {
+    limit: int = 10;
+    operator=: (out this) = { }
+    connect: (this) = { callbacks.push_back(:() -> int = this.limit); }
+}
+entry: type = {
+    operator=: (out this, p: *const int) = { numbers.push_back(p); }
+}
+
+direct: () = {
+    x: int = 1;
+    add(x&);
+}
+nested: () = {
+    x: int = 1;
+    add_twice(x&);
+}
+template_function: () = {
+    x: int = 1;
+    add_any(x&);
+}
+expression: () = {
+    x: int = 1;
+    keep := :(p: *const int) = { numbers.push_back(p); };
+    keep(x&);
+}
+view: () = {
+    s: std::string = "a string long enough to live on the heap";
+    name(s);
+}
+callback: () = {
+    b: button = ();
+    b.connect();
+}
+constructed: () = {
+    x: int = 1;
+    e: entry = (x&);
+    _ = e;
+}
+in_namespace: () = {
+    x: int = 1;
+    events::note(x&);
+}
+in_cpp1: () = {
+    x: int = 1;
+    registry.push_back(x&);
+}
+on_some_path: (keep: bool) = {
+    x: int = 1;
+    add(x&);
+    if !keep { numbers.pop_back(); }
+}
+main: () = { }

@@ -263,6 +263,8 @@ struct view_inputs final {
     const name_table& names;
     std::map<std::pair<const ir_declaration*, context_id>, summary> summaries;
     std::map<cpp2_ref, const ir_declaration*> functions;
+    // The namespace-scope and static objects declared in Cpp1 or named with `::`.
+    std::map<decl_ref, scope_model::entry> globals;
     // Recursive functions are summarized together, in rounds that start from
     // summaries that say nothing, until one adds nothing: the active
     // summaries, the lowest `summary::order` of one called since the
@@ -417,6 +419,13 @@ public:
             take_ownership(*callee, *initialized->text, items_of(*initialized->text, *initialized->node),
                            initialized->items, {{loan{&entry, "", 0}}}, facts, *initialized->context,
                            initialized->point, initialized->statement, false);
+            auto state = path{};
+            state.facts = std::move(facts);
+            auto reader = reading{state, *initialized->context, initialized->point, initialized->statement};
+            const auto object = referents{{loan{&entry, "", 0}}, {}};
+            store_in_globals(*callee, *initialized->text, nullptr, &object,
+                             items_of(*initialized->text, *initialized->node), initialized->items, reader);
+            facts = std::move(state.facts);
         }
     }
 
@@ -513,6 +522,7 @@ public:
             if (runs(local) && local.state != validity::valid && local.ended) {
                 report_use(entry, local, local.ended->at, context, ", which runs until it is joined or ends,");
             }
+            take_escapes(inner, *entry);
             end(inner, {loan{entry, "", 0}}, 0, false, false,
                 std::make_shared<const ending>(ending{local.declaration, "", local.name, false, true}));
             inner.locals.erase(entry);
@@ -590,6 +600,11 @@ public:
         if (std::ranges::any_of(held, [&](const auto* entry) { return runs(facts.locals.at(entry)); })) {
             auto ended = facts;
             close_scope({}, ended, true, context);
+        }
+        for (const auto* entry : view_map::differences({}, facts.locals)) take_escapes(facts, *entry);
+        if (summary_ != nullptr) {
+            for (const auto& each : facts.escapes) add_stored(each.part, {each.value});
+            return;
         }
         for (const auto& each : facts.escapes) {
             if (each.value.view != nullptr && !ends_with_function(each.value, facts)) {
@@ -1662,8 +1677,8 @@ private:
         // A function expression that its own body calls has the captures it has.
         const auto itself = callee.expression != nullptr && summary_ != nullptr && summary_->expression == callee.expression;
         for (const auto& value : values) {
-            if (itself && (value.root == &this_object ||
-                           std::ranges::find(callee.captures, value.root) != callee.captures.end())) {
+            if (value.root == &global_object || (itself && (value.root == &this_object ||
+                           std::ranges::find(callee.captures, value.root) != callee.captures.end()))) {
                 add(result, {value});
                 continue;
             }
@@ -1839,7 +1854,7 @@ private:
                 return;
             }
             const auto stored_into = std::ranges::any_of(facts.escapes, [&](const escape& each) {
-                return std::ranges::any_of(value.in, [&](const loan& object) { return object.root == each.part.root; });
+                return std::ranges::any_of(value.in, [&](const loan& object) { return by_name(object, facts).root == each.part.root; });
             });
             if (is_owner && value.to.empty() && !stored_into && !ends_any(facts, value.in)) return;
             end_changed(facts, changed_places(callee, parameter, changing), value, is_owner, pointer, reader.conditional,
@@ -1893,6 +1908,7 @@ private:
                 if (callee.parameters[index].reinitializes) renew(reader.state.facts, values[index].in);
             }
         }
+        store_in_globals(callee, text, object, object_values, arguments, values, reader);
         // The borrows it stores.
         for (const auto* summarized : summaries) {
             for (const auto& [part, stored_values] : summarized->stored) {
@@ -1902,37 +1918,12 @@ private:
         }
         if (!known) {
             // The borrows a Cpp1 callee's body stores into one operand of
-            // another's objects, or with no body known here may store
-            // (`loan::stored`).
-            const auto at = [&](body_effect::place place, bool from) -> loans {
-                if (place.operand == body_effect::global_operand) {
-                    auto global = loans{};
-                    if (!from) global.push_back({&global_object, std::move(place.path), place.depth});
-                    return global;
-                }
-                const auto index = static_cast<std::size_t>(place.operand);
-                const auto* operand = place.operand == body_effect::object_operand ? object
-                    : index < arguments.size()                                     ? arguments[index] : nullptr;
-                const auto* value = place.operand == body_effect::object_operand ? object_values
-                    : index < values.size()                                        ? &values[index] : nullptr;
-                if (operand == nullptr || value == nullptr) return {};
-                const auto passed = place.operand == body_effect::object_operand ? std::nullopt : converted(callee, index, text, *operand);
-                const auto type = passed ? passed : code_.type_of(text, *operand);
-                if (!type) return place.depth > 0 && closure(text, *operand)
-                    ? values_of(reader.state.facts, value->to, static_cast<std::uint8_t>(place.depth - 1)) : loans{};
-                // What a `std::function` or `std::any` owns is a copy of a value
-                // of a type it does not name, which refers into what its borrows do.
-                if (from && place.depth > 0 && code_.info(*type).erases) {
-                    return values_of(reader.state.facts, value->to, static_cast<std::uint8_t>(place.depth - 1));
-                }
-                return objects_at(reader.state.facts, *type, *value, place.depth, place.borrows);
+            // another's objects, or with no body known here may store.
+            const auto at = [&](const body_effect::place& place, bool from) {
+                return place_in(reader.state.facts, callee, place, from, text, object, object_values, arguments, values);
             };
             for (const auto& [into, from] : code_.known().effect(callee.function, callee.dispatched).stores) {
-                auto values = at(from, true);
-                if (from.assumed) {
-                    for (auto& each : values) each.kept = each.stored = true;
-                }
-                store(at(into, false), values, reader);
+                if (into.operand != body_effect::global_operand) store(at(into, false), at(from, true), reader);
             }
         }
         if (!known) {
@@ -2053,6 +2044,53 @@ private:
         return result;
     }
 
+    // The objects at `place` of an operand of a call of `callee`, which its
+    // body stores borrows into or, `from`, of: with no body known here, only
+    // assumed (`loan::stored`).
+    [[nodiscard]] auto place_in(const facts& facts, const callee_info& callee, const body_effect::place& place,
+                                bool from, const expression_text& text, const expression* object, const referents* object_value,
+                                const std::vector<const expression*>& arguments,
+                                const std::vector<referents>& values) const -> loans {
+        const auto index = static_cast<std::size_t>(place.operand);
+        const auto on_object = place.operand == body_effect::object_operand;
+        const auto* operand = on_object ? object : index < arguments.size() ? arguments[index] : nullptr;
+        const auto* value = on_object ? object_value : index < values.size() ? &values[index] : nullptr;
+        // The object that a constructor makes.
+        if (on_object && operand == nullptr && value != nullptr && place.depth == 0) return value->in;
+        if (operand == nullptr || value == nullptr) return {};
+        const auto passed = on_object ? std::nullopt : converted(callee, index, text, *operand);
+        const auto type = passed ? passed : code_.type_of(text, *operand);
+        const auto held = [&] { return values_of(facts, value->to, static_cast<std::uint8_t>(place.depth - 1)); };
+        auto result = loans{};
+        if (!type) {
+            if (place.depth > 0 && closure(text, *operand)) result = held();
+        }
+        // What a `std::function` or `std::any` owns is a copy of a value
+        // of a type it does not name, which refers into what its borrows do.
+        else if (from && place.depth > 0 && code_.info(*type).erases) result = held();
+        else result = objects_at(facts, *type, *value, place.depth, place.borrows);
+        for (auto& each : result) {
+            if (from && place.assumed) each.kept = each.stored = true;
+        }
+        return result;
+    }
+
+    // What the body of `callee` does to namespace-scope and static objects:
+    // takes away what is stored in some, and stores borrows of its operands.
+    auto store_in_globals(const callee_info& callee, const expression_text& text,
+                          const expression* object, const referents* object_value,
+                          const std::vector<const expression*>& arguments, const std::vector<referents>& values,
+                          reading& reader) -> void {
+        if (!escaping_store_) return;
+        const auto effect = code_.known().effect(callee.function, callee.dispatched);
+        if (!reader.conditional) take_escapes(reader.state.facts, effect.clears);
+        for (const auto& [into, from] : effect.stores) {
+            if (into.operand != body_effect::global_operand) continue;
+            store({loan{&global_object, into.path, into.depth}},
+                  place_in(reader.state.facts, callee, from, true, text, object, object_value, arguments, values), reader);
+        }
+    }
+
     // What a body reaches at `place` in the objects `values`, of the type
     // `holder`, or with `through`, that a pointer to it points to: a place
     // in an owner (`owns`) or not known exactly is at least one owner deep,
@@ -2088,9 +2126,7 @@ private:
             if (summary_ != nullptr && summarized(part)) {
                 auto kept = loans{};
                 std::ranges::copy_if(values, std::back_inserter(kept), [&](const loan& value) { return summarized(value); });
-                const auto found = std::ranges::find(summary_->stored, part, &std::pair<loan, loans>::first);
-                if (found != summary_->stored.end()) add(found->second, kept);
-                else if (!kept.empty()) summary_->stored.emplace_back(part, std::move(kept));
+                add_stored(part, kept);
             }
             const auto* local = reader.state.facts.locals.find(part.root);
             if (part.referent || local == nullptr || !(local->borrow || local->holder)) continue;
@@ -2098,6 +2134,13 @@ private:
             std::erase_if(own, [&](const loan& value) { return value.root == part.root; });
             if (!own.empty()) add(reader.state.facts.locals.edit(part.root).held, own);
         }
+    }
+
+    // The summarized function stores borrows that refer into `values` into `part`.
+    auto add_stored(const loan& part, const loans& values) -> void {
+        const auto found = std::ranges::find(summary_->stored, part, &std::pair<loan, loans>::first);
+        if (found != summary_->stored.end()) add(found->second, values);
+        else if (!values.empty()) summary_->stored.emplace_back(part, values);
     }
 
     // Whether `entry` is a named return value.
@@ -2138,11 +2181,25 @@ private:
         return entry.declared_parameter->passing == passing_style::out || (type && code_.info(*type).reference);
     }
 
+    // The name of the object that `part` of `global_object` is in.
+    static auto global_name(const loan& part) -> std::string { return part.path.substr(0, part.path.find_first_of("./[")); }
+
+    // `part`, when it is in a namespace-scope object, as a part of
+    // `global_object`, which a body known by its Cpp1 form names.
+    static auto by_name(loan part, const facts& facts) -> loan {
+        if (part.root == &this_object || part.root == &global_object || facts.locals.contains(part.root)) return part;
+        const auto& name = part.root->name;
+        const auto unqualified = name.substr(name.rfind(':') + 1);
+        part.path = part.path.empty() ? unqualified : unqualified + "." + part.path;
+        part.root = &global_object;
+        return part;
+    }
+
     // The name of what `part` is in, for a message.
     static auto place_name(const loan& part) -> std::string {
         if (part.root == &this_object) return "this";
         if (part.root == &global_object) {
-            const auto name = part.path.substr(0, part.path.find_first_of("./"));
+            const auto name = global_name(part);
             return name.empty() ? "a namespace-scope or static object" : name;
         }
         return part.referent > 0 ? "what " + part.root->name + " refers to" : part.root->name;
@@ -2150,21 +2207,36 @@ private:
 
     // The hint of an `escaping-borrow` of a closure, which can capture a copy.
     static auto capture_hint(const loan& value) -> std::string {
-        return value.captured ? ", or capture one ('x$' rather than 'x&$')" : "";
+        switch (value.captured) {
+        case loan::capture::none: return "";
+        case loan::capture::address: return ", or capture one ('x$' rather than 'x&$')";
+        case loan::capture::view: return ", or capture one ('to_owned(x)$' rather than 'x$')";
+        case loan::capture::object: return ", or capture one ('this.x$' rather than 'this.x')";
+        }
+        return "";
     }
 
     // Records a store of a borrow `values` of an object that ends with the
     // function into `parts` that outlive it, unless `-no-escaping-store`: one
-    // still there when the function returns is reported (`escaping-borrow`).
+    // still there when the function returns is reported (`escaping-borrow`),
+    // or in a summary, one of its operands' borrows in a namespace-scope or
+    // static object, is what the function stores there.
     auto report_escape(const loans& parts, const loans& values, const reading& reader) -> void {
-        if (summary_ != nullptr || !escaping_store_) return;
+        if (!escaping_store_) return;
         auto& facts = reader.state.facts;
         const auto part = std::ranges::find_if(parts, [&](const loan& value) { return outlives_function(value, facts); });
         if (part == parts.end()) return;
+        const auto into = by_name(*part, facts);
         const auto keep = [&](const loan& value) {
-            auto stored = escape{*part, value, reader.statement};
+            auto stored = escape{into, value, reader.statement};
             if (std::ranges::find(facts.escapes, stored) == facts.escapes.end()) facts.escapes.push_back(std::move(stored));
         };
+        if (summary_ != nullptr) {
+            for (const auto& value : values) {
+                if (into.root == &global_object && summarized(value) && !ends_with_function(value, facts)) keep(value);
+            }
+            return;
+        }
         const auto ending = first_shown(values, [&](const loan& found) { return ends_with_function(found, facts); });
         if (ending != values.end()) keep(*ending);
         for (const auto& value : values) {
@@ -2178,7 +2250,8 @@ private:
     // what is stored in them.
     static auto take_escapes(facts& facts, const loans& objects, std::uint8_t depth, bool assigned) -> void {
         std::erase_if(facts.escapes, [&](const escape& each) {
-            return std::ranges::any_of(objects, [&](const loan& object) {
+            return std::ranges::any_of(objects, [&](const loan& given) {
+                const auto object = by_name(given, facts);
                 const auto& part = each.part;
                 if (object.root != part.root || object.referent != part.referent || !overlaps(object.path, part.path)) {
                     return false;
@@ -2187,6 +2260,21 @@ private:
                                 : depth > 0 && object.level + depth <= part.level + 1;
             });
         });
+    }
+
+    // What is stored in the namespace-scope and static objects `names` may be taken away.
+    static auto take_escapes(facts& facts, const std::vector<std::string>& names) -> void {
+        std::erase_if(facts.escapes, [&](const escape& each) {
+            return each.part.root == &global_object && std::ranges::find(names, global_name(each.part)) != names.end();
+        });
+    }
+
+    // The end of the local `entry` may take away what is stored in
+    // namespace-scope and static objects, as a scope guard's destructor does.
+    auto take_escapes(facts& facts, const scope_model::entry& entry) const -> void {
+        if (facts.escapes.empty()) return;
+        const auto type = code_.declared_type(entry);
+        if (type && !code_.info(*type).reference) take_escapes(facts, code_.known().cleared_by_end(*type));
     }
 
     // Reports a returned or thrown value that refers into an object that
@@ -2535,6 +2623,7 @@ private:
             }
             take_ownership(*callee, text, arguments, values, std::nullopt, reader.state.facts, reader.context,
                            reader.point, reader.statement, reader.conditional);
+            store_in_globals(*callee, text, nullptr, nullptr, arguments, values, reader);
             const auto made = code_.type_of(text, node);
             if (!made) return result;
             if (auto marked = captured(reader.state.facts, *callee, text, arguments, values)) {
@@ -2812,15 +2901,33 @@ private:
         return entry != nullptr && reader.state.facts.locals.contains(entry) ? entry : nullptr;
     }
 
+    // The namespace-scope or static object that `node` names, one declared
+    // in Cpp1 or named with `::`.
+    [[nodiscard]] auto global_at(const expression_text& text, const expression& node) const -> loans {
+        const auto name = expression_node(text, node);
+        const auto declaration = name ? code_.known().declaration(*name, code_.context()) : std::nullopt;
+        if (!declaration || !code_.known().decl(*declaration).global) return {};
+        auto& entry = in_.globals[*declaration];
+        const auto& qualified = code_.known().decl(*declaration).qualified_name;
+        entry.name = qualified.substr(qualified.rfind(':') + 1);
+        return {loan{&entry, "", 0}};
+    }
+
     auto read_name(const expression_text& text, const expression& node, reading& reader, bool writes, use part)
         -> referents {
         auto result = referents{};
-        if (node.last != node.first + 1) return result;
+        if (node.last != node.first + 1) {
+            result.in = global_at(text, node);
+            return result;
+        }
         const auto& token = text.tokens[node.first].text;
         if (token == "this") return this_value();
         if (is_function_expression_name(token)) return read_closure(text, node, token, reader);
         const auto* entry = name_at(text, node.first, reader.point);
-        if (entry == nullptr) return result;
+        if (entry == nullptr) {
+            result.in = global_at(text, node);
+            return result;
+        }
         if (const auto* local = reader.state.facts.locals.find(entry)) {
             // A use of a holder's borrows, or of a borrow other than a part that is not one.
             const auto uses = local->reference || (local->borrow && part != use::field) ||
@@ -2902,6 +3009,12 @@ private:
         }
     }
 
+    static auto mark_captured(loans& values, loan::capture how) -> void {
+        for (auto& each : values) {
+            if (each.captured == loan::capture::none) each.captured = how;
+        }
+    }
+
     // A function expression: its closure's borrows refer into what the
     // values of its captures do, which `closures_` keeps for each capture,
     // then for `this` when its body names it.
@@ -2921,7 +3034,7 @@ private:
             auto value = read(tree, *whole, reader).to;
             if (const auto& written = ungrouped(tree.tokens, *whole);
                 written.kind == expression_kind::postfix && tree.tokens[written.op].text == "&") {
-                for (auto& each : value) each.captured = true;
+                mark_captured(value, loan::capture::address);
             }
             else if (view_captures_ && summary_ == nullptr && copies_view(tree, *whole)) {
                 for (auto& each : value) {
@@ -2929,11 +3042,14 @@ private:
                 }
             }
             add(captures[index], lasting(value));
+            if (copies_view(tree, *whole)) mark_captured(value, loan::capture::view);
             add(result.to, value);
         }
         if (const auto type = code_.type_of(text, node); type && code_.info(*type).captures_this) {
             captures.push_back(this_value().in);
-            add(result.to, captures.back());
+            auto object = captures.back();
+            mark_captured(object, loan::capture::object);
+            add(result.to, object);
         }
         return result;
     }

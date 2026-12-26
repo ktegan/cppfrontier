@@ -74,9 +74,13 @@ auto common(std::string_view left, std::string_view right) -> std::string {
     return std::string{left.substr(0, length)};
 }
 
+// The name of the namespace-scope or static object that a path of `global_operand` begins with.
+auto global_name(const std::string& path) -> std::string { return path.substr(0, path.find('.')); }
+
 auto place_of(const reach& value) -> place {
+    const auto unknown = value.operand == global_operand ? global_name(value.path) : std::string{};
     return {.operand = value.operand, .depth = static_cast<std::uint8_t>(value.depth),
-            .path = value.known ? value.path : std::string{}, .known = value.known, .borrows = value.borrows, .capture = value.capture};
+            .path = value.known ? value.path : unknown, .known = value.known, .borrows = value.borrows, .capture = value.capture};
 }
 
 auto record_of(QualType type) -> const CXXRecordDecl* {
@@ -661,21 +665,12 @@ public:
             if (!effect.known) change(operands.object, true, true);
             for (const auto& changed : effect.changes) {
                 if (changed.operand == object_operand && changes_structure(changed, method->getParent())) {
-                    change(within(operands.object, changed), changed.owns, changed.assumed, changed.ends, changed.positions);
+                    change(within(operands.object, changed), changed.owns, changed.assumed, changed.ends, changed.positions,
+                           takes(effect));
                 }
             }
             given(operands.object, effect);
             read_by(operands.object, effect, object_operand);
-            // A non-const member call that stores nothing, as `pop_back()` or `clear()`, on a
-            // parameter's or namespace-scope object's place may take away what was stored there.
-            const auto changes_object = std::ranges::any_of(effect.changes, [](const place& changed) {
-                return changed.operand == object_operand;
-            });
-            if (effect.known && effect.stores.empty() && changes_object) {
-                for (const auto& each : this->operands(operands.object)) {
-                    if (each.depth >= 0 && each.operand != object_operand) taken(place_of(each), false);
-                }
-            }
         }
         if (callee == nullptr) indirect(*call, operands);
         else pass(callee, operands);
@@ -896,11 +891,12 @@ private:
     // `assumed`: whether a call that runs no body known here is assumed to
     // change it; `ends`: whether the change may end the lifetime of what it
     // owns, rather than only move it or point elsewhere; `positions`: whether
-    // it keeps the addresses of what it owns.
+    // it keeps the addresses of what it owns; `takes`: whether it may take
+    // away what is stored there, as one that ends lifetimes may.
     auto change(const std::optional<reach>& found, bool owns = true, bool assumed = false, bool ends = true,
-                bool positions = false) -> void {
+                bool positions = false, bool takes = false) -> void {
         for (const auto& each : operands(found)) {
-            if (each.depth >= 0 && ends) taken(place_of(each), false);
+            if (each.depth >= 0 && (ends || (takes && each.operand != object_operand))) taken(place_of(each), false);
             if (each.depth < 0 || each.operand == global_operand) continue;
             auto value = place_of(each);
             value.borrows = false;
@@ -962,11 +958,16 @@ private:
         return true;
     }
 
+    // Whether a change by a call with `effect`, which stores nothing, as `pop_back()` or `clear()`, may take away
+    // what was stored in a parameter's or namespace-scope object's place.
+    static auto takes(const body_effect& effect) -> bool { return effect.known && effect.stores.empty(); }
+
     // Removes the stores that a change at `at` follows and may take away: an
     // assignment of the place stored into, `whole`, or a change that may end
     // the lifetime of what it owns, as `pop_back()` does. A store made later
     // in the body stays.
     auto taken(const place& at, bool whole) -> void {
+        if (at.operand == global_operand) clears(global_name(at.path));
         const auto within = [](const std::string& inner, const std::string& outer) {
             return outer.empty() || inner == outer || inner.starts_with(outer + ".");
         };
@@ -1050,10 +1051,13 @@ private:
     // Each argument passed to a parameter that may change it, and the borrows the callee stores.
     auto pass(const FunctionDecl* callee, const call_operands& operands) -> void {
         const auto& effect = summaries_.of(callee);
-        for (const auto& name : effect.assigns) assigns(name);
+        for (const auto& name : effect.clears) {
+            for (const auto whole : {true, false}) taken(place{global_operand, 0, name}, whole);
+        }
         // A deallocation function frees storage; it runs no destructor.
         const auto deallocates = callee->isReplaceableGlobalAllocationFunction() &&
             (callee->getOverloadedOperator() == OO_Delete || callee->getOverloadedOperator() == OO_Array_Delete);
+        result_.may_clear_any = result_.may_clear_any || (!effect.known && !deallocates) || effect.may_clear_any;
         for (std::size_t index = 0; index < operands.arguments.size() && index < callee->getNumParams(); ++index) {
             const auto type = callee->getParamDecl(static_cast<unsigned>(index))->getType();
             const auto* argument = operands.arguments[index];
@@ -1079,7 +1083,7 @@ private:
                 // At depth 0 of a pointer parameter, the end of what it points to.
                 const auto relocated = changed.depth == 0 && type->isPointerType() && moved(pointee_operand(argument));
                 change(mapped(changed, *callee, operands), changed.owns, changed.assumed, changed.ends && !relocated,
-                       changed.positions);
+                       changed.positions, takes(effect));
             }
         }
         // A borrow of what is not an operand here, as a by-value argument, is not one the effect can say.
@@ -1263,9 +1267,9 @@ private:
         lost_->assumed = lost_->assumed || assumed;
     }
 
-    // The body assigns the namespace-scope or static object `name`.
-    auto assigns(const std::string& name) -> void {
-        if (std::ranges::find(result_.assigns, name) == result_.assigns.end()) result_.assigns.push_back(name);
+    // The body may take away what is stored in the namespace-scope or static object `name`.
+    auto clears(const std::string& name) -> void {
+        if (std::ranges::find(result_.clears, name) == result_.clears.end()) result_.clears.push_back(name);
     }
 
     // A local or by-value parameter that `node` names, which an assignment or
@@ -1279,7 +1283,7 @@ private:
             if (value) assigned_[variable].push_back(value);
             else unknown_.insert(variable);
         }
-        else if (variable && variable->hasGlobalStorage()) assigns(variable->getName().str());
+        else if (variable && variable->hasGlobalStorage()) clears(variable->getName().str());
     }
 
     // Whether `name` names a parameter of this function or a local with an
@@ -1862,22 +1866,40 @@ auto body_summaries::of(const FunctionDecl* function) -> const body_effect& {
     reader.copy_union();
     reader.copy_owner();
     reader.finish();
-    // What a constructor stores in a global that the class's destructor
-    // assigns, as a scope guard's does, lasts as long as the object.
-    if (const auto* constructor = dyn_cast<CXXConstructorDecl>(definition)) {
-        const auto* destructor = constructor->getParent()->getDestructor();
-        if (destructor != nullptr && destructor->isUserProvided()) {
-            const auto& ending = of(destructor);
-            std::erase_if(result.stores, [&](const body_effect::store& value) {
-                return value.into.operand == global_operand &&
-                    std::ranges::find(ending.assigns, value.into.path) != ending.assigns.end();
-            });
-        }
+    // What a constructor stores in a global that the end of the object
+    // clears, as a scope guard's does, lasts as long as the object.
+    if (const auto* constructor = dyn_cast<CXXConstructorDecl>(definition);
+        constructor && std::ranges::any_of(result.stores, [](const auto& each) { return each.into.operand == global_operand; })) {
+        auto any = false;
+        const auto cleared = cleared_by_end(*constructor->getParent(), &any);
+        std::erase_if(result.stores, [&](const body_effect::store& value) {
+            return value.into.operand == global_operand &&
+                (any || std::ranges::find(cleared, global_name(value.into.path)) != cleared.end());
+        });
     }
     apply_marks(shapes_, *definition, result);
     refer_to_element(shapes_, *definition, result);
     active_.erase(definition);
     return made_[definition] = std::move(result);
+}
+
+auto body_summaries::cleared_by_end(const CXXRecordDecl& record, bool* any) -> std::vector<std::string> {
+    const auto* definition = record.getDefinition();
+    if (definition == nullptr || definition->isDependentContext()) return {};
+    auto result = std::vector<std::string>{};
+    if (const auto* destructor = definition->getDestructor(); destructor && destructor->isUserProvided()) {
+        const auto& effect = of(destructor);
+        result = effect.clears;
+        if (any && !definition->isInStdNamespace()) *any = *any || !effect.known || effect.may_clear_any;
+    }
+    const auto part = [&](QualType type) {
+        if (const auto* held = record_of(type); held && !type->isReferenceType()) {
+            std::ranges::move(cleared_by_end(*held, any), std::back_inserter(result));
+        }
+    };
+    for (const auto& base : definition->bases()) part(base.getType());
+    for (const auto* field : definition->fields()) part(field->getType());
+    return result;
 }
 
 }

@@ -313,9 +313,9 @@ namespace-scope or `static` object, as `registry.push_back(&x)`, stores
 a borrow of the argument where it outlives the caller (`escaping-store`),
 unless a later statement of the body takes it away, as for `escaping-store`
 in Cpp2 code: assigning the place stored into whole, `last = nullptr`, or
-a change that may end the lifetime of what that place owns and stores
-nothing, `registry.pop_back()`. A constructor's stores into such an object
-are not followed, since its destructor commonly takes them away, as a
+a change that may end the lifetime of what that place owns or stores
+nothing, `registry.pop_back()`. A constructor's store into such an object
+is not one of its caller's when the class's destructor takes it away, as a
 scope guard's does. The check follows no other use of that object.
 
 A call is decided by its rule in a borrow rules file, then the markings
@@ -835,7 +835,8 @@ The check trusts that:
   object, an object reached through a pointer the function was not
   given) is not followed. `escaping-store` reports a store of a borrow
   that ends with the function into a namespace-scope or `static` object,
-  but not one that a Cpp2 body makes into an object declared in Cpp1. A holder's borrows are one set for all its
+  but not one made by a function expression that an algorithm calls on its
+  elements, nor by a call that runs no body known here. A holder's borrows are one set for all its
   parts, and so are those of `this`'s pointer members in its methods, of
   a closure called away from where it was made and of a local holder in a
   Cpp1 body: a change through `a*` invalidates a borrow of `b*`'s
@@ -938,7 +939,9 @@ parameter by value if it does not keep it, or mark the class
   the function may catch it while the local lives. When the
   borrow is one a function expression's capture of an address holds, as
   that of `x&$` in a closure returned or held by a returned container, the
-  message adds `, or capture one ('x$' rather than 'x&$')`. Unless
+  message adds `, or capture one ('x$' rather than 'x&$')`; as that of a
+  view, `'to_owned(x)$' rather than 'x$'`; as that of `this`,
+  `'this.x$' rather than 'this.x'`. Unless
   `-no-escaping-store`, `this stores a borrow of x in v, which
   outlives the function, while x ends with it - ...` is reported for such
   a borrow stored into what outlives the function, and still there when it

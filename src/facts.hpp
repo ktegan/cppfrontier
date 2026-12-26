@@ -311,8 +311,10 @@ struct body_effect final {
     std::vector<place> changes;
     std::vector<store> stores;
     bool stores_known = true;
-    // The namespace-scope and static objects it assigns, by name.
-    std::vector<std::string> assigns;
+    // The namespace-scope and static objects, by name, from which it may take away what is stored there.
+    std::vector<std::string> clears;
+    // It calls a function with no body known here, which may take away what is stored in any of them.
+    bool may_clear_any = false;
     std::optional<place> returns_object;
     std::vector<std::optional<place>> returns_parameters;
     // Where the body reads past a borrow that an operand, a class or a
@@ -362,6 +364,8 @@ struct decl_info final {
     std::optional<decl_ref> parent;
     // A non-static data member.
     bool field = false;
+    // A namespace-scope or static object.
+    bool global = false;
     // The member that a structured binding names, as `first`, or `get<1>`.
     std::string element;
 };
@@ -412,6 +416,12 @@ public:
         (void)dispatched;
         return {};
     }
+    // The namespace-scope and static objects, by name, from which the end of
+    // an object of type `value` may take away what is stored there.
+    [[nodiscard]] virtual auto cleared_by_end(type_ref value) const -> std::vector<std::string> {
+        (void)value;
+        return {};
+    }
 };
 
 // The facts of one file of a translation, its main file (0) or a header
@@ -442,6 +452,9 @@ public:
         -> std::optional<bool> override;
     [[nodiscard]] auto effect(decl_ref function, bool dispatched) const -> body_effect override {
         return all_.effect(function, dispatched);
+    }
+    [[nodiscard]] auto cleared_by_end(type_ref value) const -> std::vector<std::string> override {
+        return all_.cleared_by_end(value);
     }
 
 private:
