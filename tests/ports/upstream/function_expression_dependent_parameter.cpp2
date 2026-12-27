@@ -1,0 +1,16 @@
+// cppfrontier: marks a dependent name in a function expression's parameter type
+//   with `typename`, as in a function's.
+// upstream: emits `cpp2::impl::in<T::size_type>`.
+// upstream-cpp1-error: to refer to a type member of a template parameter
+#include <iostream>
+#include <string>
+
+count: <T> (s: T) -> _ = {
+    f := :(n: T::size_type) = n + 1;
+    return f(s.size());
+}
+
+main: () = {
+    s: std::string = "ab";
+    std::cout << count(s) << "\n";
+}

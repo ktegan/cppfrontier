@@ -1,0 +1,103 @@
+// docs/language/escaping-store.md: a borrow that a function stores into a
+// namespace-scope object is accepted when it is taken away before the
+// object it refers to ends: by the object, by another function, on each
+// path, or by the destructor of a guard, whose constructor may store it; and
+// so is one of an object that does not end with the caller.
+#include <functional>
+#include <iostream>
+#include <string>
+#include <vector>
+
+std::vector<int const*> registry;
+
+zero: int = 0;
+last: *const int = zero&;
+numbers: std::vector<*const int> = ();
+callbacks: std::vector<std::function<() -> int>> = ();
+add: (p: *const int) = { numbers.push_back(p); }
+drop: () = { if !numbers.empty() { numbers.pop_back(); } }
+drop_through: () = { drop(); }
+set: (p: *const int) = { last = p; }
+
+// Stores in its constructor and takes away in its destructor.
+entry: type = {
+    operator=: (out this, p: *const int) = { numbers.push_back(p); }
+    operator=: (move this) = { numbers.pop_back(); }
+}
+holder: type = {
+    e: entry;
+    operator=: (out this, p: *const int) = { e = entry(p); }
+}
+// Only takes away.
+clearing: type = {
+    operator=: (out this) = { }
+    operator=: (move this) = { numbers.clear(); }
+}
+button: type = {
+    limit: int = 10;
+    operator=: (out this) = { }
+    operator=: (move this) = { callbacks.clear(); }
+    connect: (this) = { callbacks.push_back(:() -> int = this.limit); }
+    connect_copy: (this) = { callbacks.push_back(:() -> int = this.limit$); }
+}
+
+by_function: (early: bool) = {
+    x: int = 1;
+    add(x&);
+    std::cout << numbers.back()* << "\n";
+    if early { drop(); return; }
+    drop_through();
+}
+by_object: () = {
+    x: int = 2;
+    add(x&);
+    std::cout << numbers.back()* << "\n";
+    numbers.pop_back();
+    registry.push_back(x&);
+    registry.pop_back();
+}
+by_assignment: () = {
+    x: int = 3;
+    set(x&);
+    std::cout << last* << "\n";
+    set(zero&);
+}
+by_guard: () = {
+    x: int = 4;
+    e: entry = (x&);
+    h: holder = (x&);
+    std::cout << numbers.size() << "\n";
+    _ = e;
+    _ = h;
+}
+by_clearing: () = {
+    x: int = 5;
+    c: clearing = ();
+    add(x&);
+    std::cout << numbers.back()* << "\n";
+    _ = c;
+}
+by_destructor: () = {
+    b: button = ();
+    b.connect();
+    std::cout << callbacks[0]() << "\n";
+}
+copied: () = {
+    b: button = ();
+    b.connect_copy();
+}
+lasting: () = {
+    add(zero&);
+}
+main: () = {
+    by_function(true);
+    by_function(false);
+    by_object();
+    by_assignment();
+    by_guard();
+    by_clearing();
+    by_destructor();
+    copied();
+    lasting();
+    std::cout << numbers.size() << callbacks.size() << registry.size() << last* << "\n";
+}

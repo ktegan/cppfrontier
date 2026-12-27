@@ -1,0 +1,15 @@
+// The second translation unit of named_return_link.cpp2, with a `split`
+// overload whose named return values have other types.
+split: (n: int) -> (text: std::string, digits: std::vector<int>) = {
+    text = std::to_string(n) + " as a string long enough to allocate";
+    digits = ();
+    for text do (c) {
+        if std::isdigit(c) != 0 { digits.push_back(c - '0'); }
+    }
+}
+
+other_unit: () -> std::string = {
+    r := split(2048);
+    copy := r;
+    return copy.text.substr(0, 4) + " " + std::to_string(copy.digits.ssize());
+}

@@ -1,0 +1,17 @@
+// cppfrontier: rejects `P(cp)`, which would remove the `const`. A call of an alias of a
+//   pointer type is a `static_cast`.
+// upstream: prints 2. It emits Cpp1's functional cast, which casts the `const` away.
+// errors-from: clang
+// expect-error: static_cast from '*const int' to 'P' is not allowed
+// upstream-output: 2
+#include <iostream>
+
+P: type == *int;
+
+main: () = {
+    x: int = 1;
+    cp: *const int = x&;
+    p: P = P(cp);
+    p* = 2;
+    std::cout << x << "\n";
+}

@@ -1,0 +1,36 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Cpp1 lines
+// naming later Cpp2": a Cpp2 declaration may come between two Cpp1
+// declarations with no Cpp2 line between them, after the one it needs and
+// before the one that needs it: `user` holds the Cpp1 `counter` and
+// `drive` holds a `user`; `rec` holds `early`, and `use_rec` calls `calc`,
+// whose body's member names `x` and `e` do not keep its declaration after
+// the Cpp1 lines that hold those words. A Cpp1 macro naming a later
+// function, `MAKE_P`, needs it declared and its result type `point` defined.
+// Upstream: emits the Cpp1 lines first, where none of these compiles.
+#include <iostream>
+
+struct counter { int n = 0; void inc() { ++n; } };
+inline int drive() { user u; u.bump(); u.bump(); return u.c.n; }
+
+user: type = {
+    public c: counter = ();
+    bump: (inout this) = c.inc();
+}
+
+struct early { int e = 1; };
+inline int use_rec() { rec r; return r.x.e + calc(r); }
+
+rec: type = { public x: early = (); }
+calc: (r: rec) -> int = r.x.e * 10;
+
+#define MAKE_P make_point(1, 2)
+inline int cpp1_macro_user() { auto p = MAKE_P; return p.x + p.y; }
+
+point: @value type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, a: int, b: int) = { x = a; y = b; }
+}
+make_point: (a: int, b: int) -> point = (a, b);
+
+main: () = std::cout << drive() << " " << use_rec() << " " << cpp1_macro_user() << "\n";

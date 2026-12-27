@@ -1,0 +1,18 @@
+// `m = _;` at the beginning of an assignment keeps the member's old value, so
+// that the rest of the body can release it before it is replaced.
+#include <iostream>
+handle: type = {
+    id: int;
+    operator=: (out this, i: int) = { id = i; }
+    operator=: (inout this, that) = {
+        id = _;
+        std::cout << "close (id)$\n";
+        id = that.id;
+        std::cout << "open (id)$\n";
+    }
+}
+main: () = {
+    a: handle = 1;
+    b: handle = 2;
+    a = b;
+}

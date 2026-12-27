@@ -1,0 +1,23 @@
+// docs/LANGUAGE.md "Functions and parameters": a capture is a read-only copy, on which a
+// standard member that reads its object can be called: `size`, `contains`,
+// a string's `substr`, and `front`, `at` or `[]` whose result is only read.
+call: (f: _) -> _ = f();
+show: (r: _) = { for r do (x) std::cout << x << " "; std::cout << "\n"; }
+main: () = {
+    v: std::vector<int> = (3, 1, 2);
+    s: std::string = "hello";
+    m: std::map<std::string, int> = ();
+    m["a"] = 1;
+    words: std::vector<std::string> = ("a", "bb", "ccc");
+    std::cout << call(:() -> std::size_t = v$.size()) << " ";
+    std::cout << call(:() -> int = v$.front() + v$.back() + v$[1] + v$.at(0)) << " ";
+    std::cout << call(:() -> int = { x := v$.front(); return x; }) << " ";
+    std::cout << call(:() -> std::string = s$.substr(1)) << " ";
+    std::cout << call(:() -> bool = s$.starts_with("he") && s$.find("l") == 2) << " ";
+    std::cout << call(:() -> bool = m$.contains("a") && m$.at("a") == 1 && m$.count("b") == 0) << "\n";
+    lens := std::views::iota(0u, 3u) | std::views::transform(:(i: unsigned) -> std::size_t = i + words$.size(););
+    show(lens);
+    sizes := std::views::iota(0u, 3u) | std::views::transform(:(i: unsigned) -> std::size_t = words$[i].size() + words$.at(i).length() + m$.at("a"););
+    show(sizes);
+    std::cout << call(:() -> bool = s$[0] == 'h' && s$.back() == 'o') << "\n";
+}

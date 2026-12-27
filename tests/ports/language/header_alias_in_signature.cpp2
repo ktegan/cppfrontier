@@ -1,0 +1,21 @@
+// Source: namespaces.md "using" and "Namespace aliases", hello-world.md
+// "Order-independent by default": a namespace alias or using-declaration in
+// the file of what an included header declares precedes each function
+// declaration whose signature names a name through it, also when it is
+// written after the function, at file scope or in a namespace, and each
+// type alias whose value names a name through one.
+#include "header_alias_in_signature.h2"
+area: (x: Circle) -> int = x.r * 10;
+side: (x: S::Square) -> int = x.s;
+N: namespace = {
+    both: (c: Circle, q: Sq) -> int = c.r + q.s * 100;
+    using shapes::Circle;
+    Sq: type == S::Square;
+}
+main: () = {
+    std::cout << area(Circle()) << " " << side(S::Square()) << " "
+              << N::both(Circle(), S::Square()) << " " << Sr().s << "\n";
+}
+using shapes::Circle;
+S: namespace == shapes;
+Sr: type == S::Square;

@@ -1,0 +1,25 @@
+// Experiment comprehension (docs/experiments/comprehension.md): a
+// comprehension may be evaluated at compile time, in a constexpr function, a
+// constant and an array bound.
+// flags: -experiment=comprehension
+#include <iostream>
+#include <optional>
+#include <ranges>
+
+total: <R> (copy r: R) -> int == {
+    s := 0;
+    for r do (e) { s += e; }
+    return s;
+}
+sum_squares: (n: int) -> int == total(for (1, n) do (x) if x > 0 yield x * x);
+pairs: () -> int == total(for (1, 2) do (a) for (10, 20) do (b) yield a * b);
+half: (o: std::optional<int>) -> int == (for o do (x) if x % 2 == 0 yield x / 2).value_or(-1);
+squares: int == sum_squares(3);
+
+main: () = {
+    static_assert(squares == 10);
+    static_assert(pairs() == 90);
+    static_assert(half(8) == 4 && half(3) == -1);
+    a: std::array<int, sum_squares(2)> = ();
+    std::cout << squares << " " << pairs() << " " << half(8) << " " << a.size() << "\n";
+}

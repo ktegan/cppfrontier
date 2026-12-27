@@ -1,0 +1,156 @@
+// Source: written for cppfrontier. Probabilistic sets: a fixed-size bitset
+// template with word-level operations, a Bloom filter over it with k hash
+// functions derived by double hashing, variadic insertion with folds, a
+// compile-time FNV-1a hash checked by static_assert, and a counting filter
+// that supports removal.
+// Upstream: a string literal inside an interpolation,
+// escaped as \"...\", does not parse.
+
+prob: namespace = {
+
+    fnv1a: (s: std::string_view, seed: u64) -> u64 == {
+        h: u64 = 14695981039346656037u ^ seed;
+        for s do (c) {
+            h ^= std::bit_cast<u8>(c);
+            h *= 1099511628211u;
+        }
+        return h;
+    }
+
+    bitset: <Bits: size_t> type = {
+        words: std::array<u64, (Bits + 63) / 64> = ();
+
+        operator=: (out this) = { }
+        operator=: (out this, that) = { words = that.words; }
+
+        size: (this) -> size_t = Bits;
+        set: (inout this, i: size_t) pre(i < Bits) = { words[i / 64] |= u64(1) << (i % 64); }
+        test: (this, i: size_t) -> bool pre(i < Bits) = (words[i / 64] >> (i % 64)) & 1u;
+        count: (this) -> size_t = {
+            n: size_t = 0;
+            for words do (w) { n += cpp2::unchecked_narrow<size_t>(std::popcount(w)); }
+            return n;
+        }
+
+        operator|=: (inout this, that) = {
+            for 0 ..< words.ssize() do (i) { words[i] |= that.words[i]; }
+        }
+        operator&: (this, that) -> bitset = {
+            r := this;
+            for 0 ..< words.ssize() do (i) { r.words[i] &= that.words[i]; }
+            return r;
+        }
+        operator==: (this, that) -> bool = words == that.words;
+    }
+
+    bloom: <Bits: size_t, K: i32> type = {
+        bits: bitset<Bits> = ();
+        inserted: size_t = 0;
+
+        operator=: (out this) = { }
+        operator=: (out this, that) = {
+            bits = that.bits;
+            inserted = that.inserted;
+        }
+
+        positions: (s: std::string_view) -> std::array<size_t, K> = {
+            h1 := fnv1a(s, 0);
+            h2 := fnv1a(s, 0x9e3779b97f4a7c15u) | 1u;
+            out: std::array<size_t, K> = ();
+            for 0 ..< K do (i) {
+                out[i] = cpp2::unchecked_narrow<size_t>((h1 + cpp2::unchecked_narrow<u64>(i) * h2) % Bits);
+            }
+            return out;
+        }
+
+        add: (inout this, s: std::string_view) = {
+            for positions(s) do (p) { bits.set(p); }
+            inserted++;
+        }
+
+        add_all: <Args...: type> (inout this, args...: Args) = {
+            (add(args), ...);
+        }
+
+        might_contain: (this, s: std::string_view) -> bool =
+            std::ranges::all_of(positions(s), :(p) = bits$.test(p));
+
+        // Expected false-positive rate for the current fill.
+        estimated_fp: (this) -> double = {
+            fill := double(bits.count()) / double(Bits);
+            return std::pow(fill, K);
+        }
+
+        merge: (inout this, that) = {
+            bits |= that.bits;
+            inserted += that.inserted;
+        }
+
+        count_bits: (this) -> size_t = bits.count();
+    }
+
+    counting_bloom: <Bits: size_t, K: i32> type = {
+        counters: std::array<u8, Bits> = ();
+
+        operator=: (out this) = { }
+
+        add: (inout this, s: std::string_view) = {
+            for bloom<Bits, K>::positions(s) do (p) {
+                if counters[p] < 255u { counters[p]++; }
+            }
+        }
+        remove: (inout this, s: std::string_view) -> bool = {
+            if !might_contain(s) { return false; }
+            for bloom<Bits, K>::positions(s) do (p) { counters[p]--; }
+            return true;
+        }
+        might_contain: (this, s: std::string_view) -> bool = {
+            for bloom<Bits, K>::positions(s) do (p) {
+                if counters[p] == 0u { return false; }
+            }
+            return true;
+        }
+    }
+}
+
+static_assert(prob::fnv1a("", 0) == 14695981039346656037u);
+static_assert(prob::fnv1a("a", 0) == 0xaf63dc4c8601ec8cu);
+
+main: () = {
+    b: prob::bitset<130> = ();
+    for (0, 5, 64, 127, 129) do (i) { b.set(i); }
+    c: prob::bitset<130> = ();
+    c.set(5);
+    c.set(100);
+    c |= b;
+    std::cout << "bits (b.count())$ union (c.count())$ intersection ((b & c).count())$ equal (b == c)$\n";
+
+    f: prob::bloom<1024, 4> = ();
+    f.add_all("apple", "banana", std::string("cherry"), std::string_view("date"));
+    words: std::vector<std::string> = ();
+    for 0 ..< 60 do (i) { words.push_back("word(i)$"); }
+    for words do (w) { f.add(w); }
+    std::cout << "set bits (f.count_bits())$, fp estimate (std::format(\"{:.4f}\", f.estimated_fp()))$\n";
+    for ("apple", "banana", "cherry", "date", "word42") do (w) {
+        std::cout << w << ":" << f.might_contain(w) << " ";
+    }
+    std::cout << "\n";
+    false_positives := 0;
+    for 0 ..< 2000 do (i) {
+        if f.might_contain("absent(i)$") { false_positives++; }
+    }
+    std::cout << "false positives in 2000 probes: (false_positives)$\n";
+
+    g: prob::bloom<1024, 4> = ();
+    g.add("zebra");
+    merged := f;
+    merged.merge(g);
+    std::cout << "f has zebra: (f.might_contain(\"zebra\"))$, merged: (merged.might_contain(\"zebra\"))$\n";
+
+    cb: prob::counting_bloom<256, 3> = ();
+    cb.add("x");
+    cb.add("y");
+    std::cout << "x:(cb.might_contain(\"x\"))$ ";
+    _ = cb.remove("x");
+    std::cout << "after remove x:(cb.might_contain(\"x\"))$ y:(cb.might_contain(\"y\"))$ remove z:(cb.remove(\"z\"))$\n";
+}

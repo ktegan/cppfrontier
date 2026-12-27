@@ -1,0 +1,29 @@
+// Source: contracts.md "Contract groups": a group may be an expression. It is
+// evaluated once, after the flags, when the flags are true: once to ask
+// whether the group is active and to report a violation.
+logger: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "violation: " << msg << "\n";
+}
+groups: std::array<cpp2::contract_group, 2> = ();
+pick: (i: int) -> * cpp2::contract_group = {
+    std::cout << "pick " << i << "\n";
+    return groups[i]&;
+}
+flag: (b: bool) -> bool = {
+    std::cout << "flag " << b << "\n";
+    return b;
+}
+f: (x: int)
+    pre<pick(0)*>(x > 0, "f")
+    pre<pick(1)*, flag(false)>(x > 0, "g")
+    pre<pick(1)*, flag(true)>(x > 0, "h")
+= { }
+g: (x: int) -> int post<pick(0)*>(x > 0, "post") = x;
+main: () = {
+    groups[0].set_handler(logger&);
+    groups[1].set_handler(logger&);
+    f(1);
+    f(0);
+    _ = g(0);
+    assert<pick(1)*>(false, "assert");
+}

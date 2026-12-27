@@ -1,0 +1,36 @@
+p ok
+apply error not a digit
+run ok
+act error zero
+3bc
+split error empty
+split error not a digit
+a! one x
+3712
+positive error negative
+passes error not a digit
+passes ok
+expr error not a digit
+expr ok
+violation c
+expr ok
+noval error not a digit
+noval ok
+named_post error not a digit
+named_post ok
+violation r >= 5
+named_post ok
+deferred error not a digit
+deferred error seven
+deferred ok
+violation deferred
+deferred ok
+9
+violation nested
+nested ok
+3
+s.f error not a digit
+violation a > 0
+s.f ok
+g error zero
+g ok

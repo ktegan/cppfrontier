@@ -1,0 +1,14 @@
+// cppfrontier: rejects a Cpp1 declaration, `S* p;`, in Cpp2 code.
+// upstream: accepts it. It reads an expression and emits it as it is, and Cpp1 reads a
+//   declaration.
+// expect-error: to define a variable p of type *S, write 'p: *S =
+// upstream-output: 1
+#include <iostream>
+
+S: type = { }
+
+main: () = {
+    S* p;
+    p = new<S>().get();
+    std::cout << 1 << "\n";
+}

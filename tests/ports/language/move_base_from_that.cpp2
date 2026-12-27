@@ -1,0 +1,27 @@
+// Source: types.md "operator=". In a move function, `Base = move that;`
+// moves only the base, as a defaulted move does, so the members may be moved
+// after it.
+B: type = {
+    public s: std::string = "base";
+    operator=: (out this) = { }
+    operator=: (out this, that) = { s = that.s; std::cout << "B copy\n"; }
+    operator=: (out this, move that) = { s = move that.s; std::cout << "B move\n"; }
+    operator=: (inout this, move that) = { s = move that.s; std::cout << "B move assignment\n"; }
+}
+D: type = {
+    this: B = ();
+    public t: std::string = "d";
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    operator=: (out this, move that) = { B = move that; t = move that.t; }
+    operator=: (inout this, move that) = { B = move that; t = move that.t; }
+}
+// What a caller's object is left with.
+taken: (inout x: D) -> D = { return move x; }
+main: () = {
+    a: D = ();
+    b: D = taken(a);
+    std::cout << b.s << b.t << "[" << a.t << "]\n";
+    a = taken(b);
+    std::cout << a.s << a.t << "[" << b.t << "]\n";
+}

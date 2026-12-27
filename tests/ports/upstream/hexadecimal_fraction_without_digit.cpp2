@@ -1,0 +1,6 @@
+// cppfrontier: prints 0.5. A hexadecimal literal may begin with its fraction.
+// upstream: requires a digit after `0x`.
+// upstream-error: hexadecimal literal cannot be empty
+#include <iostream>
+
+main: () = { std::cout << 0x.8p0 << "\n"; }

@@ -1,0 +1,12 @@
+// cppfrontier: a function whose body is a `throw` expression throws, whatever its
+//   return type.
+// upstream: emits `return throw(x);`, which returns a `void` value.
+// upstream-cpp1-error: void value not ignored
+#include <iostream>
+
+fail: (x: int) -> int = throw(x);
+
+main: () = {
+    try { _ = fail(3); }
+    catch (e: int) { std::cout << e << "\n"; }
+}

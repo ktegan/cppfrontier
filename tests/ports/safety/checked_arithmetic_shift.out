@@ -1,0 +1,19 @@
+1 << 0 = 1
+1 << 31 = -2147483648
+violation: integer shift count is negative or not less than the width
+1 << 32 = 1
+violation: integer shift count is negative or not less than the width
+1 << -1 = -2147483648
+2
+0
+7 9
+i32(2.9) = 2
+i32(-2.9) = -2
+i32(2.14748e+09) = 2147483647
+violation: floating-point to integer conversion out of range
+i32(2.14748e+09) = 2147483647
+violation: floating-point to integer conversion out of range
+i32(-2.14748e+09) = -2147483648
+violation: floating-point to integer conversion out of range
+u16(nan) = 0
+double(7) = 7

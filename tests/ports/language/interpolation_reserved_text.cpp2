@@ -1,0 +1,10 @@
+// A string with an interpolation may hold the translator's name prefix
+// `__cpp2_` in its text and in a literal inside an interpolation; only a name
+// in an interpolation's code is reserved
+// (`interpolation_reserved_name_error.cpp2`).
+main: () = {
+    x := 1;
+    std::cout << "(x)$ is not __cpp2_name\n";
+    std::cout << "(std::string(\"__cpp2_a\") + \"b\")$\n";
+    std::cout << "__cpp2_(x)$__cpp2_\n";
+}

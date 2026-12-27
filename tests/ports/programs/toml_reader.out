@@ -1,0 +1,29 @@
+title = "demo "server""
+version = 3
+ratio = 0.75
+debug = false
+[server]
+server.host = "localhost"
+server.port = 8080
+server.tags = ["a", "b", 3, true]
+[server.limits]
+server.limits.max_conn = 100
+server.limits.timeout = 2.5
+[client]
+client.retries = 5
+[client.server]
+client.server.port = 9
+errors: 0
+server.port = 8080
+server.limits.max_conn = 100
+missing = -1
+moved server has 4 keys
+error 1:5: expected a value, found '
+'
+error 3:3: expected ']', found '
+'
+error 4:5: expected a value, found '"open'
+error 5:4: expected a value, found '='
+error 6:7: trailing text '2'
+error 7:1: duplicate key 'e'
+error 9:1: duplicate key 'f'

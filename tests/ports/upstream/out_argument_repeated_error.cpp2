@@ -1,0 +1,12 @@
+// cppfrontier: rejects one object passed as `out` twice in one expression.
+// upstream: translates it, and the second initialization of `x` fails when it runs.
+// expect-error: x is passed as 'out' more than once in one expression
+// upstream-failure: deferred_init<T>::value()
+// upstream-failure: Contract violation
+f: (out a: int, out b: int) = { a = 1; b = 2; }
+
+main: () = {
+    x: int;
+    f(out x, out x);
+    _ = x;
+}

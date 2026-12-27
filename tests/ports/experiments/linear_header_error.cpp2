@@ -1,0 +1,14 @@
+// Experiment linear (docs/EXPERIMENTS.md): a @linear type declared in an
+// included `.h2` header is checked as one declared in the file: a value that
+// some path does not consume is rejected.
+// flags: -experiment=linear
+// errors-from: clang
+// expect-error: Handle a is not consumed on every path
+#include "linear_header_error.h2"
+main: (args) -> int = {
+    a := Handle(1);
+    if args.ssize() > 1 { a.release(); }
+    b := Handle(2);
+    b.release();
+    return 0;
+}

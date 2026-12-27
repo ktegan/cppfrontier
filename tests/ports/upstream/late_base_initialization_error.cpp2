@@ -1,0 +1,18 @@
+// cppfrontier: rejects a base initialization after the statements that initialize the
+//   bases and members in declaration order.
+// upstream: emits it as a statement, which does not compile.
+// expect-error: 'B = ...' must be among the statements that begin the body
+// upstream-cpp1-error: expected unqualified-id before
+B: type = {
+    operator=: (out this, x: int) = { _ = x; }
+}
+D: type = {
+    this: B = (1);
+    n: int;
+    operator=: (out this) = {
+        n = 1;
+        B = 2;
+    }
+}
+
+main: () = { d: D = (); _ = d; }

@@ -1,0 +1,9 @@
+// cppfrontier: `<T = int>` is a type parameter with a default, as `<T: type = int>`
+//   is.
+// upstream: accepts only the longer form.
+// upstream-error: expected ',' in parameter list (at '=')
+#include <iostream>
+
+size: <T = int> () -> std::size_t = sizeof(T);
+
+main: () = { std::cout << (size() == sizeof(int)) << "\n"; }

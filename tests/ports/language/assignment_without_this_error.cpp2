@@ -1,0 +1,11 @@
+// Source: types.md "operator=": an `operator=` in a type is a constructor,
+// assignment or destructor, so it has a `this` parameter; one without it
+// would be a static Cpp1 operator=, which Cpp1 rejects. Upstream accepts it.
+// expect-error: (7,5): error: an 'operator=' function in a type must have a 'this' parameter: 'out this' for a constructor, 'inout this' for an assignment, or 'move this' for a destructor
+// expect-error: (8,5): error: an 'operator=' function in a type must have a 'this' parameter
+X: type = {
+    operator=: (x: int) = { }
+    operator=: () = { }
+    operator=: (out this) = { }
+}
+main: () = { }

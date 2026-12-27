@@ -1,0 +1,10 @@
+// Source: expressions.md "Function expressions": a function expression is an
+// expression, not a member name, so `n.:(x) = ...;()` is an error at the `.`
+// rather than an invalid lambda or a misplaced capture. Upstream reports it alike.
+// expect-error: (8,19): error: '.' must be followed by a valid member name
+// expect-error: (9,20): error: '.' must be followed by a valid member name
+main: () = {
+    m := 4; n := 6;
+    std::cout << n.:(x) = x * m$;();
+    std::cout << n..:(x) = x;();
+}

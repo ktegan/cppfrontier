@@ -1,0 +1,30 @@
+// Experiment trait: an @impl<Trait, Type> implements a trait for a type from
+// outside it, here `int`, and calls `x.f()`, constrained templates and
+// dyn_Show all find its functions.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+#include <vector>
+
+Show: @trait type = {
+    show: (this) -> std::string;
+}
+
+Show_int: @impl<Show, int> type = {
+    show: (x: int) -> std::string = "int " + std::to_string(x);
+}
+
+Circle: @impl<Show> @value type = {
+    r: int = 1;
+    show: (this) -> std::string = "circle " + std::to_string(r);
+}
+
+print: <T: Show> (x: T) = { std::cout << x.show() << "\n"; }
+
+main: () = {
+    n := 42;
+    std::cout << n.show() << "\n";
+    print(Circle());
+    items: std::vector<dyn_Show> = (7, Circle());
+    for items do (s) { print(s); }
+}

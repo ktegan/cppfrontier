@@ -1,0 +1,12 @@
+// cppfrontier: rejects a fold with `*` before `...`, where it is postfix; `(... * xs)` is
+//   the fold over `*`.
+// upstream: emits a dereference of the pack, which does not compile.
+// expect-error: for a fold over '*', write '(... * xs)'
+// upstream-cpp1-error: invalid type argument of unary
+#include <iostream>
+
+product: (xs...: int) -> int = (xs * ...);
+
+main: () = {
+    std::cout << product(2, 3) << "\n";
+}

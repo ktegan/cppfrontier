@@ -1,0 +1,13 @@
+// cppfrontier: rejects `limit` in a function expression without `this.` or `$`. The one
+//   returned here would refer to the object.
+// upstream: captures the object by reference, unseen.
+// expect-error: 'limit' is a member of the object
+// upstream-output: 1
+#include <functional>
+#include <iostream>
+range: type = {
+    limit: int = 3;
+    operator=: (out this) = { }
+    below: (this) -> std::function<(x: int) -> bool> = :(x: int) -> bool = x < limit;
+}
+main: () = { r: range = (); std::cout << r.below()(2) << "\n"; }

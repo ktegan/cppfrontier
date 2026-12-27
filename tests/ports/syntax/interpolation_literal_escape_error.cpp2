@@ -1,0 +1,13 @@
+// In an ordinary string's interpolation, a backslash escapes only '"' and
+// '\', also in a string literal there, whose own escapes are spelled '\\n'.
+// expect-error: (8,23): error: '\n' in a string literal in a string interpolation is not an escape - there a backslash escapes only '"' and '\', so write '\\n' for '\n'
+// expect-error: (9,25): error: '\b' in a string literal in a string interpolation is not an escape - there a backslash escapes only '"' and '\', so write '\\b' for '\b'
+// expect-error: (10,23): error: '\x' in a string literal in a string interpolation is not an escape - there a backslash escapes only '"' and '\', so write '\\x' for '\x'
+// expect-error: (11,24): error: '\'' in a string literal in a string interpolation is not an escape - there a backslash escapes only '"' and '\', so write '\\'' for '\''
+main: () = {
+    std::cout << "(\"a\nb\")$";
+    std::cout << "(R\"(a\b)\")$";
+    std::cout << "(\"a\x41\")$";
+    std::cout << "(\"it\'s\")$";
+    std::cout << "(\"a\\nb\")$ ('\n')$ ('\'')$ (\"x\\\\y\")$ (R\"(a\\b)\")$";
+}

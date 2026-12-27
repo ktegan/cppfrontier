@@ -1,0 +1,33 @@
+// Source: common.md "Identifiers" (`__identifier__`), with LANGUAGE.md
+// "Names": an escaped contextual word is a name in every position, also where
+// the word would begin an `inspect`, a pattern, an `is` or `as`, a statement
+// or a marked type: in a condition, a capture, a template argument, an `is`
+// alternative, a statement after a function expression, a named return, a
+// qualifier and a requires clause.
+__identifier__inspect: @enum type = { light; dark; }
+__identifier__not: @struct type = { key: char = 'a'; }
+mouse: @struct type = { x: int = 1; }
+event: type == std::variant<__identifier__not, mouse>;
+__identifier__type: namespace = { pair: () -> (a: int, b: int) == { a = 3; b = 4; } }
+g: (c: __identifier__inspect) -> int == c.get_raw_value() + 2;
+arr: std::array<int, g(__identifier__inspect::dark)> = ();
+ready: (x: int) -> bool = x > 2;
+describe: (e: event) -> std::string = inspect e -> std::string {
+    is __identifier__not = "key " + std::string(1, (e as __identifier__not).key);
+    is mouse = "mouse";
+    is _ = "?";
+};
+twice: (x: int) -> (__identifier__in: int, __identifier__out: int) = { __identifier__in = x * 2; __identifier__out = x; }
+first: <T> (x: T) -> int requires (__identifier__inspect::dark == __identifier__inspect::dark) = x;
+main: () = {
+    __identifier__inspect := 3;
+    if ready(__identifier__inspect) { std::cout << "ready "; }
+    f := :(b: int) -> int = b + __identifier__inspect$;
+    std::cout << f(1) << " " << arr.size() << " ";
+    __identifier__is := :(x: int) = std::cout << x << " ";
+    __identifier__is(5);
+    __identifier__as := :(x: int) = std::cout << x << " ";
+    __identifier__as(6);
+    std::cout << describe(event(__identifier__not())) << " " << describe(event(mouse())) << " ";
+    std::cout << twice(4).__identifier__in << " " << __identifier__type::pair().b << " " << first(7) << "\n";
+}

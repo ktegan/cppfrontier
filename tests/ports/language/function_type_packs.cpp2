@@ -1,0 +1,36 @@
+// Source: functions.md "Parameters" and "Function types". A function type's
+// parameter may be a pack, `std::function<(xs...: Ts) -> int>`, which is
+// each element's parameter with its passing style, `int(Ts const& ...xs)` in
+// a function template and `int(cpp2::impl::in<Ts> ...xs)` elsewhere. A pack
+// keeps its name, also `_`, since an unnamed `int...` is a C variadic
+// function's `int, ...`. Upstream emits `auto const&...`, which does not
+// compile.
+#include <functional>
+#include <iostream>
+
+zero: (copy a: int, copy b: int) -> int = 0;
+add: (copy a: int, copy b: int) -> int = a + b;
+scale: (inout a: int, inout b: int) = { a *= 10; b *= 10; }
+
+Holder: <Ts...: type> type = {
+    public f: std::function<(xs...: Ts) -> int> = ();
+    public g: *(copy _...: Ts) -> int = zero&;
+    run: (this, xs...: Ts) -> int = f(xs...) + g(xs...);
+}
+
+call: <Ts...: type> (f: std::function<(copy xs...: Ts) -> int>, xs...: std::type_identity_t<Ts>) -> int = f(xs...);
+
+update: <Ts...: type> (f: *(inout xs...: Ts) -> void, inout xs...: Ts) = f(xs...);
+
+main: () = {
+    h: Holder<int, int> = ();
+    std::cout << h.g(3, 4) << "\n";
+    h.f = :(a: int, b: int) -> int = a * b;
+    h.g = add&;
+    std::cout << h.run(3, 4) << "\n";
+    std::cout << call(std::function<(a: int, b: int) -> int>(:(a: int, b: int) -> int = a - b), 3, 4) << "\n";
+    a := 1;
+    b := 2;
+    update(scale&, a, b);
+    std::cout << a << " " << b << "\n";
+}

@@ -1,0 +1,13 @@
+// cppfrontier: rejects a `(` that starts the line after a function expression's `;`.
+// upstream: reads it as a call of the function expression.
+// expect-error: this '(' calls the function expression whose body ends with the ';'
+// upstream-output: 6
+#include <iostream>
+
+g: (x: int) -> int = x;
+
+main: () = {
+    f := :(x: int) -> int = x + 1;
+    (g(5));
+    std::cout << f << "\n";
+}

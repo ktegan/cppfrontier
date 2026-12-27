@@ -1,0 +1,14 @@
+// Source: LANGUAGE.md "Moves": `move x` is a whole argument, initializer or
+// assigned value, so `move k + "x"` does not say what moves: `(move k) + "x"`
+// moves `k` into the operator.
+// expect-error: (11,10): error: 'move' marks the whole value 'k+"x"', which is not an object - to move 'k', write '(move k)'
+// expect-error: (12,10): error: 'move' marks the whole value
+#include <iostream>
+#include <string>
+take: (copy s: std::string) = { std::cout << s << "\n"; }
+main: () = {
+    k: std::string = "k";
+    take(move k + "x");
+    l := move k + "x";
+    std::cout << l << "\n";
+}

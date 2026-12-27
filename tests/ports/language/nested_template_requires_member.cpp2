@@ -1,0 +1,33 @@
+// Source: templates in types.md: a type template nested in a type whose
+// `requires` clause names a member of an enclosing type (`lim`) has its
+// member functions defined in its class, where the clause sees that member.
+// Out of line the clause comes before the class name and cannot see it, and
+// a qualified copy would be another constraint. Upstream fails in Cpp1.
+plain: type = {
+    count: type == int;
+    lim: int == 3;
+    inner: <N: count> type requires (N > lim) = {
+        get: () -> count = N;
+    }
+    nested: <T> type requires (sizeof(T) > 0u) && (lim > 2) = {
+        f: () -> count = lim;
+    }
+}
+outer: <T> type = {
+    lim: T == 3;
+    box: <N: int> type requires (N > lim) = {
+        v: int = N;
+        operator=: (out this, x: int) = { v = x + later(N); }
+        get: (this) -> int = v + deep().k();
+        deep: type = {
+            k: (this) -> int = lim;
+        }
+        twice: (this) -> _ = 2 * get();
+    }
+}
+later: (x: int) -> _ = x * 10;
+main: () = {
+    std::cout << plain::inner<4>::get() << " " << plain::nested<int>::f() << "\n";
+    b: outer<int>::box<5> = 1;
+    std::cout << b.get() << " " << b.twice() << "\n";
+}

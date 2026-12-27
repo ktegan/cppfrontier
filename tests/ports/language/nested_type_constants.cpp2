@@ -1,0 +1,31 @@
+// Source: types.md "Type aliases and object aliases": a type-scope object alias
+// may have the type of a nested type, such as an `@enum` or a type with a
+// constexpr constructor, in plain and templated types. Since the nested
+// type's enumerators and constructors cannot be evaluated inside the
+// enclosing type, the alias is declared `static const` there and defined
+// after it. Upstream reports an alpha limitation for an alias in a nested type.
+t: <T> type = {
+    color: @enum type = { red; green; blue; }
+    pick: color == color::blue;
+    pt: @value type = { public x: T = (); operator=: (out this, v: T) == { x = v; } }
+    origin: pt == (T(7));
+    list: std::array<pt, 2> == (pt(T(1)), pt(T(2)));
+    inner: type = {
+        mode: @enum type = { a; b; }
+        m: mode == mode::b;
+    }
+}
+o: type = {
+    s: @struct type = { a: int; b: int; }
+    v: s == (1, 2);
+    w: std::pair<s, int> == (s(3, 4), 5);
+    color: @enum type = { red; green; }
+    pick: color == color::green;
+    n: int == 3;
+}
+main: () = {
+    std::cout << t<int>::pick.to_string() << t<long>::origin.x << t<int>::list[1].x << t<int>::inner::m.to_string() << "\n";
+    std::cout << o::v.b << o::w.first.a << o::w.second << o::pick.to_string() << o::n << "\n";
+    static_assert(t<int>::origin.x == 7);
+    static_assert(o::pick == o::color::green);
+}

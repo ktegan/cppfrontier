@@ -1,0 +1,11 @@
+// cppfrontier: rejects a Cpp1 function type with a reference parameter, and suggests
+//   the Cpp2 one.
+// upstream: reads `int&` as the address of `int`, which does not compile.
+// expect-error: 'void(int&)' is a Cpp1 function type
+// upstream-cpp1-error: template argument 1 is invalid
+#include <functional>
+
+main: () = {
+    f: std::function<void(int&)> = ();
+    _ = f;
+}

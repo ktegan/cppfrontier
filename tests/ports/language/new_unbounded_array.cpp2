@@ -1,0 +1,9 @@
+// `unique.new<T[]>(args)` and `shared.new<T[]>(args)` hold one element per
+// value, as `T{args}` does.
+main: () = {
+    a := unique.new<int[]>(4, 5, 6);
+    b := shared.new<std::string[]>("x", "y");
+    c := new<int[]>();
+    a[2] += 1;
+    std::cout << a[0] << a[1] << a[2] << b[1] << (c.get() != nullptr) << "\n";
+}

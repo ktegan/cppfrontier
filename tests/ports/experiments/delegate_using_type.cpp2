@@ -1,0 +1,25 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a member whose type is named
+// through a using-declaration, `using lib::Counter;`, forwards that type's
+// functions, as a member whose type is an alias does.
+// flags: -experiment=delegate
+lib: namespace = {
+    Counter: type = {
+        n: int = 0;
+        operator=: (out this) = { }
+        add: (inout this, k: int) = { n += k; }
+        get: (this) -> int = n;
+    }
+}
+app: namespace = {
+    using lib::Counter;
+    Service: @delegate<c> type = {
+        c: Counter = ();
+        operator=: (out this) = { }
+    }
+}
+main: () = {
+    s: app::Service = ();
+    s.add(3);
+    s.add(4);
+    std::cout << s.get() << "\n";
+}

@@ -1,0 +1,67 @@
+// Source: types.md "operator=": the assignment generated from a converting
+// constructor sets every member as the constructor does, also one that a
+// parameter of the same name hides: by its default initializer, or by a
+// leading `x = x;`, which sets the member from the parameter. So does a
+// written assignment.
+#include <iostream>
+#include <string>
+#include <vector>
+
+M: type = {
+    public v: int = 0;
+    operator=: (implicit out this, x: int) = { v = x; }
+    operator=: (out this, that) = { v = that.v; }
+}
+
+// `y` and `l` are set by their default initializers.
+X: type = {
+    public x: int = 0;
+    public y: int = 5;
+    public l: std::vector<int> = (1, 2, 3);
+    operator=: (out this, copy y: int) = { x = y; }
+}
+
+// Leading statements set `x`, `m` and `l` from the parameters that hide them.
+Y: type = {
+    public x: int = 0;
+    public s: std::string = "d";
+    operator=: (out this, x: int) = { x = x; s = (std::to_string(x)); }
+}
+Z: type = {
+    public m: M = (1);
+    public l: std::vector<int> = ();
+    operator=: (out this, l: int) = { m = (l); l = (l, l); }
+}
+W: type = {
+    public m: M = (1);
+    public n: int = 0;
+    operator=: (out this, m: int) = { m = m; n = m; }
+}
+
+V: type = {
+    public x: int = 0;
+    public y: int = 5;
+    operator=: (out this) = { }
+    operator=: (inout this, copy y: int) = { x = y; }
+}
+
+main: () = {
+    a: X = (3);
+    a.y = 9;
+    a.l.clear();
+    a = 4;
+    std::cout << a.x << " " << a.y << " " << a.l.size() << "\n";
+    b: Y = (1);
+    b = 2;
+    std::cout << b.x << " " << b.s << "\n";
+    c: Z = (3);
+    c = 4;
+    std::cout << c.m.v << " " << c.l.size() << "\n";
+    d: W = (5);
+    d = 6;
+    std::cout << d.m.v << " " << d.n << "\n";
+    e: V = ();
+    e.y = 9;
+    e = 7;
+    std::cout << e.x << " " << e.y << "\n";
+}

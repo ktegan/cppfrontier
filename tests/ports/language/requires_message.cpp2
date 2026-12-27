@@ -1,0 +1,24 @@
+// `requires C else "message"` (docs/LANGUAGE.md, Templates and packs) is
+// `requires C`, on a function, a type, an object and an alias, whose message
+// a call that satisfies `C` does not see.
+#include <concepts>
+#include <iostream>
+#include <string>
+
+half: <T> (x: T) -> T requires std::integral<T> else "half takes an integer" = x / 2;
+half: <T> (x: T) -> T requires std::floating_point<T> else "half takes a \"float\"" = { return x / 2; }
+box: <T> type requires std::integral<T> else "a box holds an integer" = {
+    public v: T = 3;
+    add: <U> (this, x: U) -> T requires std::same_as<T, U> else "add takes the box's type" = v + x;
+}
+zero: <T> const T requires std::integral<T> else "zero is an integer" = 0;
+same: <T> type requires std::integral<T> else "same names an integer" == T;
+// A message constrains nothing: a program may still ask whether a call works.
+halves: <T> () -> bool == requires (t: T) { half(t); };
+
+main: () = {
+    b: box<int> = ();
+    n: same<int> = 5;
+    std::cout << half(9) << " " << half(9.0) << " " << b.add(n) << " " << zero<int> << " "
+              << halves<int>() << halves<std::string>() << "\n";
+}

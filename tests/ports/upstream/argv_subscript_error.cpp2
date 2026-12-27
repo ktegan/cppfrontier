@@ -1,0 +1,10 @@
+// cppfrontier: rejects `args.argv[0]` as pointer arithmetic, since `argv` is a pointer.
+// upstream: accepts it.
+// errors-from: clang
+// expect-error: 'args.argv' is a pointer, so this is pointer arithmetic
+// upstream-output: 1
+#include <iostream>
+
+main: (args) = {
+    std::cout << (args.argv[0] != nullptr) << "\n";
+}

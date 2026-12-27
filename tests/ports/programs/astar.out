@@ -1,0 +1,32 @@
+open field:
+  cost 7, length 8, expanded 18 vs 18 blind
+  same cost: true
+  first steps: (0,0) (0,1) (0,2) (0,3)
+  S*****
+  .....*
+  .....G
+maze:
+  cost 15, length 16, expanded 21 vs 24 blind
+  same cost: true
+  first steps: (0,0) (1,0) (2,0) (2,1)
+  S.#*****
+  *##*###*
+  ****#..*
+  ###.#.#*
+  ....#.#G
+swamp:
+  cost 9, length 10, expanded 11 vs 12 blind
+  same cost: true
+  first steps: (0,0) (1,0) (2,0) (2,1)
+  S~~~~G
+  *~~~~*
+  ******
+weights:
+  cost 4, length 5, expanded 6 vs 6 blind
+  same cost: true
+  first steps: (0,0) (1,0) (2,0) (2,1)
+  S19
+  1#1
+  11G
+walled:
+  no path

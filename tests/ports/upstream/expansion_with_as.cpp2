@@ -1,0 +1,11 @@
+// cppfrontier: prints 3. `f(xs as long...)` expands `xs as long`.
+// upstream: rejects it.
+// upstream-error: ill-formed initializer (at 'sum')
+#include <iostream>
+
+sum: (xs...: _) -> long = (0 + ... + xs);
+f: (xs...: int) -> long = sum(xs as long...);
+
+main: () = {
+    std::cout << f(1, 2) << "\n";
+}

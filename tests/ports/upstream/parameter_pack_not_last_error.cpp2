@@ -1,0 +1,8 @@
+// cppfrontier: rejects a function parameter pack before another parameter.
+// upstream: emits it, and Cpp1 deduces the pack as empty.
+// expect-error: a parameter pack must be the last parameter
+// upstream-cpp1-error: no matching function for call to
+// upstream-cpp1-error: f(int, int)
+f: (xs...: int, x: int) = { _ = x; }
+
+main: () = { f(1, 2); }

@@ -1,0 +1,35 @@
+// Experiments trait and type-operators: a combination as the argument of a
+// generic trait, or as the type that implements one.
+// flags: -experiment=trait -experiment=type-operators
+#include <iostream>
+#include <variant>
+#include <vector>
+Convert: @trait <T> type = {
+    convert: (this) -> T;
+    all: (this) -> std::vector<T> = { r: std::vector<T> = (); r.push_back(convert()); return r; }
+    held: (this, _: *const T) -> int = 1;
+}
+A: @impl<Convert<type int | bool>> type = { public v: int = 4; convert: (this) -> int | bool = v; }
+B: @struct type = { v: int = 3; }
+Convert_B: @impl<Convert<type int | bool>, B> type = { convert: (b: B) -> int | bool = b.v; }
+Pointed: @trait <T> type = { this: Convert<*const T>; }
+C: @struct type = { v: int | bool = 6; }
+Convert_C: @impl<Convert<*const (int | bool)>, C> type = {
+    convert: (c: C) -> *const (int | bool) = c.v&;
+    held: (_: C, _: *const *const (int | bool)) -> int = 2;
+}
+Pointed_C: @impl<Pointed<type int | bool>, C> type = { }
+Show: @trait type = { show: (this) -> int; }
+Show_either: @impl<Show, type int | bool> type = { show: (_: int | bool) -> int = 5; }
+use: <X: Convert<type int | bool>> (x: X) -> int = {
+    y := x.convert();
+    return y as int + x.all().ssize() + x.held(y&);
+}
+main: () = {
+    a: A = ();
+    b: B = ();
+    c: C = ();
+    e: int | bool = true;
+    p := c.convert();
+    std::cout << use(a) << " " << use(b) << " " << p* as int << c.held(p&) << " " << e.show() << "\n";
+}

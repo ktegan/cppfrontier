@@ -1,0 +1,21 @@
+// Source: namespaces.md "using" and hello-world.md "Order-independent by
+// default": a using-directive that names a namespace alias applies from where
+// it appears, so when a type or constant after it moves ahead of an earlier
+// use, the directive moves ahead first, after the alias it names, through
+// another alias too. Upstream emits `using A::_;` as written, which does not
+// compile.
+user: type = { public b: later = (); }
+sized: (x: std::array<int, k> = ()) -> int = x.ssize();
+M: namespace = {
+    thing: @value type = { public v: int = 3; }
+    base: int == 4;
+}
+B: namespace == M;
+A: namespace == B;
+using A::_;
+later: type = { public s: thing = (); }
+k: int == base * 2;
+main: () = {
+    u: user = ();
+    std::cout << u.b.s.v << " " << sized() << "\n";
+}

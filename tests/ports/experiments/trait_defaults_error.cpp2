@@ -1,0 +1,12 @@
+// Experiment trait: more arguments than a trait with defaults takes, a default
+// that names another associated type, and a declaration with a default's name.
+// flags: -experiment=trait
+// expect-error: the trait 'Two' takes at most 2 template arguments, as in 'Two<X, Y>'
+// expect-error: the default of the associated type 'V' cannot name the associated type 'K'
+// expect-error: the trait 'Clash' declares 'Clash_default_Item'; rename this declaration
+Two: @trait <X, Y = X> type = { f: (this, x: X, y: Y) -> int; }
+B: @impl<Two<int, int, int>> type = { f: (this, x: int, y: int) -> int = 1; }
+Bad: @trait type = { K: type; V: type == std::vector<K>; g: (this) -> int; }
+Clash: @trait type = { Item: type == int; h: (this) -> Item; }
+Clash_default_Item: type = { }
+main: () = { }

@@ -1,0 +1,12 @@
+// Source: functions.md "Parameters" (`y := 2`) applied to template
+// parameters, as upstream reads them: `N := 3` is `N: _ = 3`, a value
+// template parameter whose type is deduced from its default or argument.
+f: <N := 3> () -> int = N;
+S: <K := 'x', M: int = 2> type = {
+    k: () -> decltype(K) = K;
+    m: () -> int = M;
+}
+g: <T, N := sizeof(T)> (x: T) -> _ = N + x;
+main: () = {
+    std::cout << f() << f<4>() << S<>::k() << S<'y', 5>::m() << g(1) << "\n";
+}

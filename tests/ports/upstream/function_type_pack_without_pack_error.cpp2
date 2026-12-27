@@ -1,0 +1,10 @@
+// cppfrontier: rejects a pack in a function type whose type names no pack.
+// upstream: emits it, and Cpp1 rejects the expansion.
+// expect-error: the type of a function type's parameter pack must name a pack
+// upstream-cpp1-error: contains no parameter packs
+h: (x: int) -> int = x;
+
+main: () = {
+    p: *(xs...: int) -> int = h&;
+    _ = p;
+}

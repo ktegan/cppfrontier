@@ -1,0 +1,9 @@
+// The header of named_return_header_overload.cpp2.
+parse: (s: std::string) -> (value: int, ok: bool) = {
+    value = std::atoi(s.c_str());
+    ok = !s.empty();
+}
+first: (s: std::string) -> (c: char) = { c = s[0]; }
+P: namespace = {
+    pair: () -> (a: int, b: int) = { a = 1; b = 2; }
+}

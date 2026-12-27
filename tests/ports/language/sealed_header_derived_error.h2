@@ -1,0 +1,7 @@
+// The @sealed hierarchy of the sealed_header_derived_error port.
+Shape: @sealed @interface type = { area: (this) -> int; }
+Square: type = {
+    this: Shape = ();
+    operator=: (out this) = {}
+    area: (override this) -> int = 1;
+}

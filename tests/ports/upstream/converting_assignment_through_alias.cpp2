@@ -1,0 +1,19 @@
+// cppfrontier: prints 2. The written assignment from `I`, an alias of `int`, is the
+//   type's assignment from `int`, so none is generated from the constructor.
+// upstream: compares the names, and generates a second assignment from `int`.
+// upstream-cpp1-error: redefinition of
+// upstream-cpp1-error: X& X::operator=(cpp2::impl::in<int>)
+#include <iostream>
+
+I: type == int;
+X: type = {
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = 1; _ = x; }
+    operator=: (inout this, x: I) = { n = 2; _ = x; }
+}
+
+main: () = {
+    a: X = (0);
+    a = 0;
+    std::cout << a.n << "\n";
+}

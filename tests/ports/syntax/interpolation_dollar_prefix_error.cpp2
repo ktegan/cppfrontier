@@ -1,0 +1,12 @@
+// Source: expressions.md "String interpolation": an interpolation is written
+// inside an ordinary string literal, "(x)$", and `$` prefixes only a raw
+// literal, $R"((x)$)". A `$` before another string literal is reported at
+// the `$`. Upstream: `std::cout << $"(x)$"` is "invalid statement".
+// expect-error: (9,18): error: '$' is not a prefix of a string literal other than a raw one, $R"(...)" - an interpolation is written inside the literal, as "(x)$"
+// expect-error: (10,10): error: '$' is not a prefix of a string literal other than a raw one
+main: () = {
+    x := 1;
+    std::cout << $"(x)$";
+    s := $u8"a";
+    std::cout << $R"((x)$)" << s;
+}

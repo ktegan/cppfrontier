@@ -1,0 +1,12 @@
+// cppfrontier: prints 22. `w := v` is a copy of `v`, also when its type has an
+//   initializer_list constructor that takes one.
+// upstream: prints 12. `auto w {v}` makes a vector whose one `std::any` holds `v`.
+// upstream-output: 12
+#include <any>
+#include <iostream>
+#include <vector>
+main: () = {
+    v: std::vector<std::any> = (1, 2);
+    w := v;
+    std::cout << w.ssize() << v.ssize() << "\n";
+}

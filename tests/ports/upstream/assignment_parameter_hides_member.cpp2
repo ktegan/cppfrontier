@@ -1,0 +1,16 @@
+// cppfrontier: prints 7. The assignment generated from the constructor sets the
+//   member `x` that the parameter `x` hides, as the constructor does.
+// upstream: emits `x = x`, an assignment to the parameter.
+// upstream-cpp1-error: assignment of read-only parameter
+#include <iostream>
+
+X: type = {
+    public x: int;
+    operator=: (out this, x: int) = { x = x; }
+}
+
+main: () = {
+    a: X = (5);
+    a = 7;
+    std::cout << a.x << "\n";
+}

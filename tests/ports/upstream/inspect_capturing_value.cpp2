@@ -1,0 +1,11 @@
+// cppfrontier: an alternative's value may hold a function expression with a
+//   capture.
+// upstream: repeats the value in a `requires` expression, where g++ rejects the
+//   capture.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << inspect x -> int { is 1 = :() -> int = x$ + 1;(); is _ = 0; } << "\n";
+}

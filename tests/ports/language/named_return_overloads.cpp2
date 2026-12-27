@@ -1,0 +1,80 @@
+// Source: functions.md "Return values" and "Overloading". Overloads of one
+// function in one scope, each with named return values: the result struct of
+// each overload after the first is `f_ret_2`, `f_ret_3`, ..., so they do not
+// redefine one `f_ret`, at namespace scope (also in a reopened namespace), in
+// a type, in a type template and for `==` functions. Upstream emits one
+// `f_ret` per overload, which does not compile.
+#include <iostream>
+#include <string>
+
+describe: (x: int) -> (text: std::string, size: std::size_t) = {
+    text = std::to_string(x);
+    size = text.size();
+}
+
+describe: (x: std::string) -> (text: std::string, size: std::size_t) = {
+    text = "'" + x + "'";
+    size = x.size();
+}
+
+describe: (x: double, y: double) -> (sum: double) = { sum = x + y; }
+
+describe: (x: bool) -> (yes: bool) = { yes = x; }
+
+N: namespace = {
+    split: (x: int) -> (lo: int, hi: int) = { lo = x % 10; hi = x / 10; }
+}
+
+N: namespace = {
+    split: (x: std::string) -> (first: char, rest: std::string) = {
+        first = x[0];
+        rest = x.substr(1);
+    }
+}
+
+Box: <T> type = {
+    public value: T = ();
+    pair: (this) -> (a: T, b: T) = { a = value; b = value + value; }
+    pair: <U> (this, u: U) -> (a: T, b: U) = { a = value; b = u; }
+}
+
+Shape: type = {
+    public w: int = 2;
+    public h: int = 3;
+    dims: (this) -> (width: int, height: int) = { width = w; height = h; }
+    dims: (this, scale: int) -> (width: int, height: int, area: int) = {
+        width = w * scale;
+        height = h * scale;
+        area = width * height;
+    }
+}
+
+minmax: (a: int, b: int) -> (lo: int, hi: int) == {
+    lo = a;
+    hi = b;
+    if b < a { lo = b; hi = a; }
+}
+
+minmax: (a: int, b: int, c: int) -> (lo: int, hi: int) == {
+    lo = minmax(a, b).lo;
+    hi = minmax(a, b).hi;
+    if c < lo { lo = c; }
+    if c > hi { hi = c; }
+}
+
+main: () = {
+    a := describe(1234);
+    b := describe(std::string("cpp2"));
+    std::cout << a.text << " " << a.size << " " << b.text << " " << b.size << "\n";
+    std::cout << describe(1.5, 2.0) << " " << describe(true) << "\n";
+    c := N::split(42);
+    d := N::split(std::string("xyz"));
+    std::cout << c.lo << c.hi << " " << d.first << d.rest << "\n";
+    box: Box<int> = ();
+    box.value = 5;
+    std::cout << box.pair().b << " " << box.pair(std::string("u")).b << "\n";
+    s: Shape = ();
+    std::cout << s.dims().width << " " << s.dims(2).area << "\n";
+    static_assert(minmax(3, 9, 1).lo == 1 && minmax(3, 9, 1).hi == 9);
+    std::cout << minmax(8, 2).lo << minmax(4, 5, 6).hi << "\n";
+}

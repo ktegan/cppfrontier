@@ -1,0 +1,21 @@
+// Source: types.md "Inheritance" and functions.md "Overloading": a
+// using-declaration `using B::f;` whose `B` is an alias of a specialization
+// of a type template, B: type == B_t<int>, brings in the template's `f`, so
+// a call `f(move y)` picks it, since the `inout` overload takes no rvalue.
+#include <iostream>
+
+B_t: <T: type> type = {
+    f: (this, x: T) -> T = x + 40;
+}
+B: type == B_t<int>;
+D: type = {
+    this: B = ();
+    f: (this, inout x: int) -> int = { x++; return x; }
+    using B::f;
+    g: (this) -> int = { y := 5; return f(move y); }
+    h: (this) -> int = { y := 6; return this.f(move y); }
+}
+main: () = {
+    d: D = ();
+    std::cout << d.g() << " " << d.h() << "\n";
+}

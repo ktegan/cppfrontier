@@ -1,0 +1,7 @@
+// cppfrontier: prints 0. `^` sees the text before the start position, as Perl's does
+//   after pos().
+// upstream: prints 1. It treats the start position as the start of the string.
+// upstream-output: 1
+#include <iostream>
+S: @regex type = { regex := R"(^b)"; }
+main: () = { s: S = (); std::cout << s.regex.search("ab", 1u).matched << "\n"; }

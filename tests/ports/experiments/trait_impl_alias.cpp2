@@ -1,0 +1,15 @@
+// Experiment trait: implementations for types that aliases name, instances of
+// one type template, are of different types.
+// flags: -experiment=trait
+Make: @trait type = { make: () -> Self; }
+From: @trait <T> type = { from: (x: T) -> Self; }
+Vec: @struct <T> type = { x: T = 0; }
+AI: type == Vec<int>;
+AD: type == Vec<double>;
+AAD: type == AD;
+S: type == std::string;
+V1: @impl<Make, AI> type = { make: () -> AI = AI(4); }
+V2: @impl<Make, AAD> type = { make: () -> AD = AD(4.5); }
+F1: @impl<From<AI>, S> type = { from: (x: AI) -> S = "i(x.x)$"; }
+F2: @impl<From<AD>, S> type = { from: (x: AD) -> S = "d(x.x)$"; }
+main: () = { std::cout << AI::make().x << AD::make().x << S::from(AI::make()) << S::from(AD::make()) << "\n"; }

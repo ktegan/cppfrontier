@@ -1,0 +1,15 @@
+// A constraint that names its own or a later template parameter becomes a
+// requirement, since a Cpp1 template head cannot name them yet.
+#include <concepts>
+#include <iostream>
+near: <A: std::equality_comparable_with<B>, B> (a: A, b: B) -> bool = a == b;
+less: <T: std::totally_ordered_with<T>> (a: T, b: T) -> bool = a < b;
+Pair: <A: std::convertible_to<B>, B> type = {
+    a: A; 
+    operator=: (out this, x: A) = { a = x; }
+    get: (this) -> B = a;
+}
+main: () = {
+    p: Pair<int, double> = (3);
+    std::cout << near(1, 1) << less(2, 1) << p.get() << "\n";
+}

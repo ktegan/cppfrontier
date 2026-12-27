@@ -1,0 +1,13 @@
+// cppfrontier: rejects a test for `std::nullopt_t`, which an optional never is.
+//   `o is void` tests for no value.
+// upstream: translates it to a test that is always false.
+// errors-from: clang
+// expect-error: 'is std::nullopt_t' is never true for a std::optional
+// upstream-output: 0
+#include <iostream>
+#include <optional>
+
+main: () = {
+    o: std::optional<int> = ();
+    std::cout << (o is std::nullopt_t) << "\n";
+}

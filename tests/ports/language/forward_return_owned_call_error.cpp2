@@ -1,0 +1,13 @@
+// Source: functions.md `-> forward T`: a call of a function not declared
+// here whose arguments are each owned, `in` parameters passed by value or
+// literals, may return a reference to one, which a `-> forward T` function
+// always returns, so it is rejected as in a `-> forward _` function; a call
+// with an argument the caller owns, as an `inout` parameter, is not.
+// expect-error: (9,49): error: a 'forward' return cannot return a reference into a local variable or an 'in', 'copy', or 'move' parameter
+// expect-error: (10,36): error: a 'forward' return cannot return a reference into a local variable or an 'in', 'copy', or 'move' parameter
+// expect-error: (11,54): error: a 'forward' return cannot return a reference into a local variable or an 'in', 'copy', or 'move' parameter
+larger: (a: int, b: int) -> forward const int = std::max(a, b);
+literal: () -> forward const int = std::max(1, 2);
+statement: (a: int, b: int) -> forward const int = { return std::max(a, b); }
+callers: (inout a: int, inout b: int) -> forward int = std::max(a, b);
+main: () = { }

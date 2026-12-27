@@ -1,0 +1,10 @@
+// cppfrontier: rejects `static` on an alias.
+// upstream: drops it (#1093).
+// expect-error: 'static' is only allowed on function-local objects, not aliases
+// upstream-output: 3
+#include <iostream>
+
+main: () = {
+    static n: int == 3;
+    std::cout << n << "\n";
+}

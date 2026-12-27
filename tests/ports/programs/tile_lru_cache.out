@@ -1,0 +1,21 @@
+1/0/0 -> img[1:0]
+1/0/1 -> img[1:17]
+1/0/0 -> img[1:0]
+2/3/4 -> img[2:61]
+1/1/1 -> img[1:48]
+1/0/1 -> img[1:17]
+1/0/0 -> img[1:0]
+2/3/4 -> img[2:61]
+2/3/4 -> img[2:61]
+loads=7 size=3
+2 hits / 7 misses (22%)
+recent: 2/3/4 1/0/0 1/0/1
+evicted: 1/0/1 1/0/0 2/3/4 1/1/1
+edited: img[2:61]*
+fib(80) = 23416728348467685
+fib cache: 233 hits / 79 misses (75%)
+1 bob 45
+2 ann 30
+2 cy 30
+4 di 12
+last by name: di

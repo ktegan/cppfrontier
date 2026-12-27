@@ -1,0 +1,39 @@
+// Source: types.md virtual functions. A virtual function has no
+// ref-qualifier in Cpp1, so it cannot be overloaded on its `this` passing
+// by a function that is not virtual with the same Cpp1 parameter types,
+// which has one: `copy x: int` is `x: int`, an alias is what it names, and
+// `p: point` (a class) is `in_ref p: point`. `virtual this` beside `virtual
+// inout this` is a `const` overload, and other parameters overload as usual.
+// expect-error: (16,15): error: 'f' has the parameters of a virtual function 'f' declared before it, and a virtual function cannot be overloaded on its 'this' passing - rename one
+// expect-error: (18,17): error: 'g' has the parameters of a function 'g' declared before it, and a virtual function cannot be overloaded on its 'this' passing - rename one
+// expect-error: (20,9): error: 'h' has the parameters of a virtual function 'h' declared before it, and a virtual function cannot be overloaded on its 'this' passing - rename one
+// expect-error: (22,14): error: 'r' has the parameters of a virtual function 'r' declared before it, and a virtual function cannot be overloaded on its 'this' passing - rename one
+// expect-error: (28,15): error: 'c' has the parameters of a virtual function 'c' declared before it, and a virtual function cannot be overloaded on its 'this' passing - rename one
+// expect-error: (30,15): error: 'a' has the parameters of a virtual function 'a' declared before it, and a virtual function cannot be overloaded on its 'this' passing - rename one
+// expect-error: (32,15): error: 'p' has the parameters of a virtual function 'p' declared before it, and a virtual function cannot be overloaded on its 'this' passing - rename one
+b: type = {
+    f: (virtual this) -> int = 1;
+    f: (inout this) -> int = 2;
+    g: (move this) -> int = 3;
+    g: (virtual this) -> int = 1;
+    h: (virtual this, x: int) -> int = x;
+    h: (this, x: int) -> int = x;
+    r: (virtual inout this) -> int = 1;
+    r: (move this) -> int = 2;
+    k: (virtual this) -> int = 1;
+    k: (virtual inout this) -> int = 2;
+    m: (virtual this) -> int = 1;
+    m: (this, x: int) -> int = x;
+    c: (virtual this, copy x: int) -> int = x;
+    c: (inout this, x: int) -> int = x;
+    a: (virtual this, x: count) -> int = x;
+    a: (inout this, copy x: const int) -> int = x;
+    p: (virtual this, x: point) -> int = 1;
+    p: (inout this, in_ref x: point) -> int = 2;
+    q: (virtual this, x: point) -> int = 1;
+    q: (inout this, copy x: point) -> int = 2;
+    operator=: (out this) = { }
+}
+count: type == int;
+point: type = { operator=: (out this) = { } }
+main: () = { }

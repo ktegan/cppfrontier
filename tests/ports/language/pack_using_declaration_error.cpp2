@@ -1,0 +1,12 @@
+// Source: Cpp1 [namespace.udecl]: a pack using-declaration names a member of
+// each base of a pack, so outside a type, in a namespace or a function body,
+// it is diagnosed at the `using`.
+// expect-error: (7,17): error: a pack using-declaration 'using Ts::f...;' declares a member of each base, so it is valid only in a type
+// expect-error: (10,5): error: a pack using-declaration 'using Ts::f...;' declares a member of each base, so it is valid only in a type
+N: namespace = {
+    x: int = 0; using std::max...;
+}
+f: () = {
+    using std::min...;
+}
+main: () = { f(); }

@@ -1,0 +1,43 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a Cpp2 member function's
+// result refers into its object where its returned values refer into
+// `this` or a data member, whatever its name: a view of a member, a
+// `-> forward` member or element, a pointer into a member's data, the
+// object itself, through another member function, and also into an
+// argument it returns. So a view or pointer that one returns from a
+// temporary object dangles once stored. Upstream emits each, and the
+// views dangle.
+// errors-from: clang
+// expect-error: (34,31): error: this expression makes a temporary record, which this view or pointer would outlive - store it in a local first
+// expect-error: (35,14): error: this expression makes a temporary record
+// expect-error: (36,16): error: this expression makes a temporary record
+// expect-error: (37,16): error: this expression makes a temporary record
+// expect-error: (38,14): error: this expression makes a temporary record
+// expect-error: (39,16): error: this expression makes a temporary record
+// expect-error: (40,32): error: this expression makes a temporary record
+// expect-error: (41,41): error: this expression makes a temporary std::string
+record: type = {
+    public name: std::string = "a string long enough to live on the heap";
+    values: std::vector<int> = (1, 2, 3);
+    operator=: (out this) = { }
+    label: (this) -> std::string_view = name;
+    title: (this) -> forward const std::string = this.name;
+    operator[]: (this, i: int) -> forward const int = values[i];
+    first: (this) -> * const int = values.data();
+    self: (this) -> forward const record = this;
+    initial: (this) -> forward const char = self().name.front();
+    pick: (this, other: std::string) -> std::string_view = { if other.empty() { return name; } return other; }
+}
+mkr: () -> record = ();
+mks: () -> std::string = "another string long enough to live on the heap";
+main: () = {
+    r: record = ();
+    label: std::string_view = mkr().label();
+    title := mkr().title()&;
+    element := mkr()[1]&;
+    pointer := mkr().first();
+    whole := mkr().self()&;
+    initial := mkr().initial()&;
+    object: std::string_view = mkr().pick(r.name);
+    argument: std::string_view = r.pick(mks());
+    std::cout << label << title* << element* << pointer* << whole*.name << initial* << object << argument << "\n";
+}

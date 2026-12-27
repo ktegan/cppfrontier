@@ -1,0 +1,18 @@
+// Source: types.md virtual functions. A virtual function's return type must
+// be declared, since Cpp1 does not allow a virtual function to deduce it,
+// also as `-> const _`, `-> *_` or `-> forward const _`, which deduce a
+// type as `-> _` does; `-> int = 1;` gives an expression-bodied virtual
+// function.
+// expect-error: (12,5): error: a virtual function cannot deduce its return type
+// expect-error: (13,5): error: a virtual function cannot deduce its return type
+// expect-error: (14,5): error: a virtual function cannot deduce its return type
+// expect-error: (15,5): error: a virtual function cannot deduce its return type
+shape: type = {
+    sides: (virtual this) -> int = 0;
+    area: (virtual this) = 0.0;
+    name: (virtual this) -> const _ = "shape";
+    self: (virtual this) -> *const _ = this&;
+    me: (virtual this) -> forward const _ = this;
+    operator=: (out this) = { }
+}
+main: () = { s: shape = (); _ = s.sides(); }

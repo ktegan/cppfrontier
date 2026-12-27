@@ -1,0 +1,19 @@
+// cppfrontier: prints 3. A `continue` that names an outer loop sets a flag and
+//   breaks the inner one, so a `==` function may hold it.
+// upstream: emits a `goto`.
+// upstream-cpp1-error: is not a constant expression
+#include <iostream>
+
+count: () -> int == {
+    n := 0;
+    i := 0;
+    outer: while i < 3 next i++ {
+        while true { n++; continue outer; }
+    }
+    return n;
+}
+
+main: () = {
+    x: int == count();
+    std::cout << x << "\n";
+}

@@ -1,0 +1,15 @@
+// Source: LANGUAGE.md "Numbers": an octal literal is `0o17`, with digit
+// separators, a suffix or a literal operator, wherever a number may be
+// written; a floating literal may begin with a 0.
+#include <array>
+#include <iostream>
+constexpr auto operator""_km(unsigned long long value) -> int { return static_cast<int>(value) * 1000; }
+size: <N: int> () -> int = N;
+main: () = {
+    values: std::array<int, 0o10> = ();
+    small: i8 = 0o177;
+    std::cout << 0o10 << " " << 0o1'7u << " " << 0O7 << " " << values.ssize() << " " << size<0o11>()
+              << " (0o12)$ " << small as int << " " << 0o2_km << "\n";
+    text := inspect 8 -> std::string { is 0o10 = "eight"; is _ = "other"; };
+    std::cout << text << " " << 09.5 << " " << 0'1e1 << " " << 0 << "\n";
+}

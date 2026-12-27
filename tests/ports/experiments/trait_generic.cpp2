@@ -1,0 +1,49 @@
+// Experiment trait: a generic trait that a type implements several times, by its
+// members and from outside. A call takes the trait's arguments from the bound,
+// the arguments of the call, those written, or the only implementation.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+Into: @trait <T> type = {
+    into: (this) -> T;
+}
+Celsius: @struct type = { degrees: double = 0.0; }
+Into_double: @impl<Into<double>, Celsius> type = {
+    into: (c: Celsius) -> double = c.degrees;
+}
+Into_string: @impl<Into<std::string>, Celsius> type = {
+    into: (c: Celsius) -> std::string = "(c.degrees)$C";
+}
+show: <W: Into<std::string>> (w: W) -> std::string = w.into();
+both: <W: Into<double>> (w: W) -> double requires Into<W, std::string> = w.into() + 1.0;
+anon: (w: _ is Into<std::string>) -> std::string = w.into();
+Combine: @trait <Rhs> type = {
+    combine: (this, other: Rhs) -> std::string;
+    twice: (this, other: Rhs) -> std::string = combine(other) + "," + this.combine(other);
+}
+P: @struct @impl<Combine<int>> @impl<Combine<std::string>> type = {
+    x: int = 1;
+    combine: (this, other: int) -> std::string = "i(x + other)$";
+    combine: (this, other: std::string) -> std::string = "s" + other;
+    twice: (this, _: int) -> std::string = "own";
+    twice: (this, _: std::string) -> std::string = "own2";
+}
+A: @impl<Combine<int>, Celsius> type = {
+    combine: (_: Celsius, other: int) -> std::string = "int (other)$";
+}
+B: @impl<Combine<std::string>, Celsius> type = {
+    combine: (_: Celsius, other: std::string) -> std::string = "string (other)$";
+}
+main: () = {
+    c: Celsius = (21.5);
+    std::cout << show(c) << " " << both(c) << " " << anon(c) << "\n";
+    std::cout << c.into<double>() << " " << c.into<std::string>() << "\n";
+    std::cout << c.combine(3) << " " << c.combine(std::string("x")) << " " << c.twice(4) << "\n";
+    p: P = ();
+    std::cout << p.combine(3) << " " << p.combine(std::string("x")) << p.twice(1) << "\n";
+}

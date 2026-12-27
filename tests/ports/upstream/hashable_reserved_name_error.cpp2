@@ -1,0 +1,8 @@
+// cppfrontier: rejects a data member with the name of a function that the
+//   metafunction generates.
+// upstream: generates `hash()` beside the member `hash`.
+// expect-error: the name 'hash' is reserved for use by the '@hashable' implementation
+// upstream-cpp1-error: conflicts with a previous declaration
+#include <iostream>
+S: @struct @hashable type = { hash: int = 0; }
+main: () = { s: S = (1); std::cout << s.hash << "\n"; }

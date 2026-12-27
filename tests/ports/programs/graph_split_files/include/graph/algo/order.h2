@@ -1,0 +1,61 @@
+// Topological order and strongly connected components.
+#include "../core.h2"
+#include <algorithm>
+#include <functional>
+
+graph: namespace = {
+
+// Kahn's algorithm; nullopt when the graph has a cycle.
+topo_sort: <K, W> (g: digraph<K, W>) -> std::optional<std::vector<K>> = {
+    indegree: std::map<K, int> = ();
+    for g.nodes() do (k) { _ = indegree[k]; }
+    for g.nodes() do (k) {
+        for g.out_edges(k) do (e) { indegree[e.to]++; }
+    }
+    ready: std::set<K> = ();
+    for indegree do (kv) {
+        if kv.second == 0 { _ = ready.insert(kv.first); }
+    }
+    out: std::vector<K> = ();
+    while !ready.empty() {
+        k := ready.extract(ready.begin()).value();
+        out.push_back(k);
+        for g.out_edges(k) do (e) {
+            indegree[e.to]--;
+            if indegree[e.to] == 0 { _ = ready.insert(e.to); }
+        }
+    }
+    if out.ssize() != g.size() { return std::nullopt; }
+    return out;
+}
+
+// Kosaraju: finish order on g, then components on the reverse graph.
+components: <K, W> (g: digraph<K, W>) -> std::vector<std::vector<K>> = {
+    seen: std::set<K> = ();
+    finish: std::vector<K> = ();
+    visit: std::function<void(K)> = :(k: K) = {
+        if !seen&$*.insert(k).second { return; }
+        for g$.out_edges(k) do (e) { (visit&$*)(e.to); }
+        finish&$*.push_back(k);
+    };
+    for g.nodes() do (k) { visit(k); }
+    r := g.reversed();
+    seen.clear();
+    comps: std::vector<std::vector<K>> = ();
+    collect: std::function<void(K)> = :(k: K) = {
+        if !seen&$*.insert(k).second { return; }
+        comps&$*.back().push_back(k);
+        for r$.out_edges(k) do (e) { (collect&$*)(e.to); }
+    };
+    for finish | std::views::reverse do (k) {
+        if !seen.contains(k) {
+            _ = comps.emplace_back();
+            collect(k);
+            std::ranges::sort(comps.back());
+        }
+    }
+    std::ranges::sort(comps);
+    return comps;
+}
+
+}

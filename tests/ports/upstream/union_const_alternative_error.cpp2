@@ -1,0 +1,8 @@
+// cppfrontier: rejects a `const` alternative at its position, since setting it
+//   assigns it.
+// upstream: fails to parse the code that `@union` generates.
+// expect-error: a union alternative cannot be const
+// upstream-error: while applying @union - parse failed
+#include <iostream>
+U: @union type = { a: const int; b: int; }
+main: () = { }

@@ -1,0 +1,14 @@
+// cppfrontier: rejects a base initializer in a `@cpp1_rule_of_zero` type without a
+//   constructor, since Cpp1's default constructor does not run it.
+// upstream: drops the initializer.
+// expect-error: a @cpp1_rule_of_zero type without a constructor leaves its bases
+// upstream-output: 1
+#include <iostream>
+
+B: @struct type = { x: int = 1; }
+D: @cpp1_rule_of_zero type = { this: B = (7); }
+
+main: () = {
+    d: D = ();
+    std::cout << d.x << "\n";
+}

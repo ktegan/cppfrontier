@@ -1,0 +1,14 @@
+// cppfrontier: prints 0. Assigning a union that holds no alternative leaves `u` empty.
+// upstream: prints 1. `u` keeps its alternative.
+// upstream-output: 1
+#include <iostream>
+
+U: @union type = { n: int; d: double; }
+
+main: () = {
+    u: U = ();
+    u.set_n(1);
+    empty: U = ();
+    u = empty;
+    std::cout << u.is_n() << "\n";
+}

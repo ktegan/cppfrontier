@@ -1,0 +1,10 @@
+// A deduced value template parameter `N: _ is C` takes the same check as a
+// deduced function parameter: `C` must be a concept (LANGUAGE.md
+// "Constraints"). Without it, `template<widget auto N>` is "two or more data
+// types in declaration". constraint-arguments-error.cpp2 has the checks of a
+// concept's arguments.
+// expect-error: 'widget' is not a concept, so it cannot constrain '_'
+widget: type = { }
+f: <N: _ is widget> () -> int = 1;
+box: <N: _ is widget> type = { }
+main: () = { }

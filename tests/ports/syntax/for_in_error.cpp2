@@ -1,0 +1,7 @@
+// Source: functions.md "for": a range 'for' is written 'for range do (x)',
+// so 'for x in range' is reported with that spelling, and its body skipped.
+// expect-error: (6,9): error: a range 'for' is written 'for v.items() do (x) { ... }'
+main: () = {
+    v: std::vector<int> = (1, 2);
+    for x in v.items() { std::cout << x; }
+}

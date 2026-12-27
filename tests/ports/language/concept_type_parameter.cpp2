@@ -1,0 +1,46 @@
+// Source: declarations.md "Template parameters": `T: C`, with `C` a concept,
+// declares a type parameter that `C` constrains, so `T` is a type wherever
+// it is named: as a subject of `is` or `inspect`, after `is`, as a default
+// type `<T: C = int>`, and as the type of a `move` parameter, which binds
+// only an rvalue. A concept declared elsewhere (`T: std::integral`) is not
+// known to be one, so `x is T` is left to the Cpp1 compiler there too.
+// Upstream emits `C<CPP2_TYPEOF(T)>` for `T is C`, rejects nothing in the
+// default, and lets the `move` parameter bind an lvalue and move from it.
+#include <concepts>
+#include <iostream>
+#include <string>
+
+integer: <T> concept = std::integral<T>;
+signed_integer: <T> concept = integer<T> && std::signed_integral<T>;
+stringish: <T> concept = std::convertible_to<T, std::string>;
+
+is_signed: <T: integer> () -> bool = T is signed_integer;
+is_int: <T: integer> () -> bool = T is int;
+name: <T: integer> () -> std::string = inspect T -> std::string {
+    is int = "int";
+    is signed_integer = "signed";
+    is _ = "unsigned";
+};
+holds: <T: integer> (x: _) -> bool = x is T;
+holds_cpp1: <T: std::integral> (x: _) -> bool = x is T;
+size_of: <T: integer = int> () -> std::size_t = sizeof(T);
+size_of_cpp1: <T: std::integral = i16> () -> std::size_t = sizeof(T);
+pointee_size: <P: std::copyable = *i64> () -> std::size_t = sizeof(std::remove_pointer_t<P>);
+take: <T: stringish> (move x: T) -> std::string = x;
+takes_lvalue: <T> concept = requires (inout x: T) { take(x); };
+
+counter: <T: integer> type = {
+    public v: T = 0;
+    is_signed: () -> bool = T is signed_integer;
+}
+
+main: () = {
+    std::cout << is_signed<int>() << is_signed<unsigned>() << is_int<int>() << is_int<long>() << "\n";
+    std::cout << name<int>() << " " << name<short>() << " " << name<unsigned>() << "\n";
+    std::cout << holds<int>(1) << holds<int>(1l) << holds_cpp1<long>(1l) << "\n";
+    std::cout << size_of() << size_of<char>() << size_of_cpp1() << pointee_size() << "\n";
+    s: std::string = "kept";
+    static_assert(!takes_lvalue<std::string>);
+    std::cout << take(std::string("moved")) << " " << s << "\n";
+    std::cout << counter<short>::is_signed() << counter<u8>::is_signed() << "\n";
+}

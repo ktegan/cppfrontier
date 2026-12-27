@@ -1,0 +1,9 @@
+// An integer literal passed to a parameter of a function declared in an
+// included `.h2` header narrows as one passed to a function declared in the
+// file does: a `u8` parameter cannot hold 300. A value that fits is accepted.
+// errors-from: clang
+// expect-error: narrowing_header_parameter_error.cpp2(8,29): error: '300' does not fit in parameter x, of type u8 (0 to 255)
+#include "narrowing_header_parameter_error.h2"
+main: () -> int = {
+    return take(255) + take(300);
+}

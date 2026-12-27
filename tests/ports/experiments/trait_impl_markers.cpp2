@@ -1,0 +1,23 @@
+// Experiment trait: a type nested in a type implements a trait where it is
+// declared, and an @impl<Trait, Type> looks Type up in its own scope.
+// flags: -experiment=trait
+#include <iostream>
+#include <vector>
+Shape: @trait type = { area: (this) -> double; }
+Outer: type = {
+    Inner: @value type = { area: (this) -> double = 3; }
+    Deeper: type = {
+        Leaf: @impl<Shape> @value type = { area: (this) -> double = 4; }
+    }
+}
+Inner_is_Shape: @impl<Shape, Outer::Inner> type = { }
+N: namespace = {
+    Sq: @value type = { area: (this) -> double = 5; }
+    Sq_is_Shape: @impl<Shape, Sq> type = { }
+}
+main: () = {
+    shapes: std::vector<dyn_Shape> = (Outer::Inner(), Outer::Deeper::Leaf(), N::Sq());
+    total := 0.0;
+    for shapes do (s) total += s.area();
+    std::cout << total << "\n";
+}

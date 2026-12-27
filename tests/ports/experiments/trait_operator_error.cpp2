@@ -1,0 +1,16 @@
+// Experiment trait: operators that a trait cannot declare, and that an
+// implementation from outside the type cannot have.
+// flags: -experiment=trait
+// expect-error: an operator function of a trait takes 'this'
+// expect-error: no expression calls this 'operator!', which has the wrong number of operands
+// expect-error: a trait function has no 'that'; declare a parameter of the implementing type, as in 'other: Self'
+// expect-error: only the type itself can have an 'operator[]', which is a member function in Cpp1
+// expect-error: 'int' has an 'operator+' of its own, which '@impl' cannot replace; leave it out of this implementation
+Static: @trait type = { operator+: (a: int, b: int) -> int; }
+Not: @trait type = { operator!: (this, b: bool) -> bool; }
+Eq: @trait type = { operator==: (this, that) -> bool; }
+At: @trait type = { operator[]: (this, i: int) -> char; }
+At_string: @impl<At, std::string> type = { operator[]: (s: std::string, i: int) -> char = s[i]; }
+Add: @trait <R> type = { operator+: (this, r: R) -> Self; }
+Add_int: @impl<Add<int>, int> type = { operator+: (a: int, b: int) -> int = a - b; }
+main: () = { }

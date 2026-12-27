@@ -1,0 +1,17 @@
+argument: copy 
+move argument: move 
+forward parameter: copy 
+forward argument: move 
+declaration: copy 
+move declaration: move 
+assignment: copy= 
+move assignment: move= 
+move to a new object: move 
+move member: move 
+move receiver: move 
+capture: copy 
+move capture: move 
+return: 
+return in parentheses: move 
+return parameter: move 
+return member: copy 

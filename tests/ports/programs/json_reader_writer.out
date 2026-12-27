@@ -1,0 +1,46 @@
+kind object size 5
+{"name":"cppfronté","version":[0,8,1],"tags":["c++","cpp2","translator"],"meta":{"stars":1500.5,"active":true,"parent":null,"quote":"a \"b\"\n"},"deps":[{"id":"fmt","opt":false},{"id":"catch2","opt":true}]}
+{
+  "deps": [
+    {
+      "id": "fmt",
+      "opt": false
+    },
+    {
+      "id": "catch2",
+      "opt": true
+    }
+  ],
+  "meta": {
+    "active": true,
+    "parent": null,
+    "quote": "a \"b\"\n",
+    "stars": 1500.5
+  },
+  "name": "cppfronté",
+  "tags": [
+    "c++",
+    "cpp2",
+    "translator"
+  ],
+  "version": [
+    0,
+    8,
+    1
+  ]
+}
+{"name":"cppfront??","version":[0,8,1],"tags":["c++","cpp2","translator"],"meta":{"stars":1500.5,"active":true,"parent":null,"quote":"a \"b\"\n"},"deps":[{"id":"fmt","opt":false},{"id":"catch2","opt":true}]}
+version.1 = 8
+deps.1.id = "catch2"
+meta.stars = 1500.5
+tags.3 missing
+meta.quote = "a \"b\"\n"
+array:3 boolean:3 null_:1 number:4 object:4 text:7 depth 3 sum 1509.5
+cache 2 2
+error at 5: expected ',' or ']'
+error at 5: expected ':'
+error at 3: unexpected character
+error at 4: unterminated string
+error at 32: too deep
+error at 4: trailing text
+flags (pretty, ascii) has sort: false

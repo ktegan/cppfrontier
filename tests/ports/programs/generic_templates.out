@@ -1,0 +1,21 @@
+fixed: hello
+tagged: x 3 7 seven
+a = [3, 10), length 7
+a < b: 1, a == a: 1, a <=> b is less: 1
+a & b = [5, 10)
+iterate a: 3 4 5 6 7 8 9
+c contains 'banana': 1, 'zebra': 0
+sorted: [1,2) [3,4) [3,10) [5,20)
+int 1
+double 2.50
+string 'hi'
+vector of 3
+an int, a string, something else
+any int 7; any string seven; empty any; any other
+has 5; empty
+<1, two, 3.5 | <1-two-3.5
+tuple: 1 moved temp s='moved'
+apply_n: 15
+acc sum 6.75, squares sum 17.8125, count 3
+strings: <1><2.5><3.25>
+counter<int> 3, counter<char> 1

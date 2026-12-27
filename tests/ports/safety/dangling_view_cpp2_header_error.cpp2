@@ -1,0 +1,31 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a Cpp2 function declared
+// in an included `.h2` header is followed as one declared in the file: its
+// result refers into the arguments and the object that its returned values
+// refer into, through another of the header's functions too, in each
+// instantiation of a template. So a view or pointer that one returns from a
+// temporary dangles once stored, but not one from an lvalue, nor a view
+// that `view_of<std::string_view>` copies. Upstream emits each, and the
+// views dangle.
+// errors-from: clang
+// expect-error: (21,30): error: this expression makes a temporary std::vector<int>, which this view or pointer would outlive - store it in a local first
+// expect-error: (22,29): error: this expression makes a temporary std::vector<int>
+// expect-error: (23,43): error: this expression makes a temporary std::string
+// expect-error: (24,31): error: this expression makes a temporary headed::record
+// expect-error: (25,48): error: this expression makes a temporary std::string
+#include "dangling_view_cpp2_header_error.h2"
+mkview: () -> std::string_view = "a literal";
+main: () = {
+    s := headed::mks();
+    v := headed::mkv();
+    r: headed::record = ();
+    element := headed::first(headed::mkv())&;
+    nested := headed::again(headed::mkv())&;
+    view: std::string_view = headed::word(headed::mks());
+    label: std::string_view = headed::record().label();
+    viewed: std::string_view = headed::view_of(headed::mks());
+    copied: std::string_view = headed::view_of(mkview());
+    from_lvalue: std::string_view = headed::word(s);
+    from_record: std::string_view = r.label();
+    element_of := headed::first(v)&;
+    std::cout << element* << nested* << view << label << viewed << copied << from_lvalue << from_record << element_of* << "\n";
+}

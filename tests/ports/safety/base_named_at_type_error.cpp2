@@ -1,0 +1,13 @@
+// A base is named where its type is declared, so a constructor parameter with
+// the base's name does not hide it, and a read of the base's member before
+// the base is initialized is reported.
+// expect-error: member n of base 'base' is used before the base was initialized
+base: type = { public n: int = 5; }
+derived: type = {
+    public m: int;
+    this: base = ();
+    operator=: (out this, base: int) = {
+        m = n + base;
+    }
+}
+main: () = { d: derived = (1); std::cout << d.m << "\n"; }

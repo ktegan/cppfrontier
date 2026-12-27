@@ -1,0 +1,13 @@
+// cppfrontier: a function type `(x: int) -> int` is a type-id after `is` and `as`,
+//   also after `*`.
+// upstream: reads no function type there.
+// Source: expressions.md "is" and "as".
+// upstream-error: 'as' must be followed by a type-id
+g: (x: int) -> int = x * 2;
+main: () = {
+    p: *(x: int) -> int = g&;
+    f := :(x: int) -> int = x;
+    q := p as *(x: int) -> int;
+    std::cout << (p is *(x: int) -> int) << (p is *(x: int) -> long) << " "
+              << (f is (x: int) -> int) << " " << q(3) << "\n";
+}

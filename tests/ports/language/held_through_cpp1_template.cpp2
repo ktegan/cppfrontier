@@ -1,0 +1,47 @@
+// A type held only through a template of Cpp1 code, which may hold it
+// through a pointer, as `lib::vec` does, is followed where an order can,
+// as `lib::box<G>` is, and is no cycle otherwise: `X` holding `lib::vec<X>`,
+// `A` and `B` holding each other so, through an alias, inside a
+// `std::optional`, and nested types. Prints `1101145`.
+// `lib::vec` holds `std::shared_ptr`, whose destructor needs no complete
+// type: `A`'s member initializer may destroy a `lib::vec<B>` where `B` is
+// incomplete, which Clang checks there.
+// Upstream: emits the nested types in source order, which the Cpp1 compiler
+// rejects for `P` naming the later `Q`.
+#include <memory>
+#include <vector>
+namespace lib {
+template<class T> struct vec {
+    std::vector<std::shared_ptr<T>> items;
+    auto size() const { return items.size(); }
+    void push() { items.push_back(std::make_shared<T>()); }
+};
+template<class T> struct box { T value; };
+}
+A: type = { public b: lib::vec<B> = (); }
+B: type = { public a: lib::vec<A> = (); }
+X: type = { public kids: lib::vec<X> = (); }
+Y: type = { public m: std::optional<lib::vec<Y>> = (); }
+V: type == lib::vec<W>;
+W: type = { public v: V = (); }
+O: type = {
+    P: type = { public b: lib::vec<Q> = (); }
+    Q: type = { public a: lib::vec<P> = (); }
+    public p: P = ();
+}
+H: type = { public h: lib::box<G> = (); }
+G: type = { public k: int = 4; }
+main: () = {
+    x: X = ();
+    x.kids.push();
+    a: A = ();
+    a.b.push();
+    w: W = ();
+    o: O = ();
+    o.p.b.push();
+    h: H = ();
+    y: Y = ();
+    y.m = lib::vec<Y>();
+    std::cout << x.kids.size() << a.b.size() << w.v.size() << y.m.has_value() << o.p.b.size()
+              << h.h.value.k << x.kids.items[0]*.kids.size() + 5 << "\n";
+}

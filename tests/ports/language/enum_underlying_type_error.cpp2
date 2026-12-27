@@ -1,0 +1,24 @@
+// Source: metafunctions.md "enum" and "flag_enum": the underlying type is an
+// integer type; a name other than `f32` or `f64`, or a `decltype`, is left
+// to Cpp1, since it may be an alias of one. An argument that is no such type,
+// as a `const` type, whose enum could not be assigned, or an expression, is
+// rejected rather than generated into code that does not parse.
+// expect-error: (15,10): error: the underlying type of an @enum must be an integer type, not 'double'
+// expect-error: (16,10): error: the underlying type of an @enum must be an integer type, not 'bool'
+// expect-error: (17,15): error: the underlying type of an @flag_enum must be an integer type, not 'f32'
+// expect-error: (18,10): error: the underlying type of an @enum must be an integer type, not '*int'
+// expect-error: (19,10): error: the underlying type of an @enum must be an integer type, not '_'
+// expect-error: (20,10): error: the underlying type of an @enum must be an integer type, not 'const int'
+// expect-error: (21,10): error: the underlying type of an @enum must be an integer type, not '5'
+// expect-error: (22,15): error: the underlying type of an @flag_enum must be an integer type, not '"u8"'
+// expect-error: (23,10): error: the underlying type of an @enum must be an integer type, not '(i32)'
+a: @enum<double> type = { x; }
+b: @enum<bool> type = { x; }
+c: @flag_enum<f32> type = { x; }
+d: @enum<*int> type = { x; }
+e: @enum<_> type = { x; }
+f: @enum<const int> type = { x; }
+g: @enum<5> type = { x; }
+h: @flag_enum<"u8"> type = { x; }
+i: @enum<(i32)> type = { x; }
+main: () = { }

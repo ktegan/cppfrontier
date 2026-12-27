@@ -1,0 +1,12 @@
+// cppfrontier: rejects a fold over a comparison, which compares the `bool` result with
+//   the next element.
+// upstream: prints 0 for three equal values, since `2 == (2 == 2)` is false.
+// expect-error: a fold over '==' compares the bool result of one comparison with the next element
+// upstream-output: 0
+#include <iostream>
+
+same: (xs...: int) -> bool = (xs == ...);
+
+main: () = {
+    std::cout << same(2, 2, 2) << "\n";
+}

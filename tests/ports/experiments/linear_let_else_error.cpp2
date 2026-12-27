@@ -1,0 +1,24 @@
+// Experiment linear (docs/EXPERIMENTS.md) with let-else: a @linear let-else
+// name, also a destructured one, is an object that must be consumed
+// (linear_let_else.cpp2).
+// flags: -experiment=linear
+// errors-from: clang
+// expect-error: linear_let_else_error.cpp2(18,5): error: Handle h is not consumed on every path
+// expect-error: linear_let_else_error.cpp2(22,6): error: Handle a is not consumed on every path
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+close: (move h: Handle) = (move h).release();
+
+single: (move o: std::optional<Handle>, b: bool) = {
+    h := (move o) as Handle else { return; }
+    if b { close(move h); }
+}
+pair: (move v: std::variant<int, std::pair<Handle, int>>) = {
+    (a, b) := (move v) as std::pair<Handle, int> else { return; }
+    _ = a.id + b;
+}

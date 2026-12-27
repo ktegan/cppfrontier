@@ -1,0 +1,13 @@
+// cppfrontier: a constant of the class template that encloses it is defined as
+//   `wrap<T> wrap<T>::zero`.
+// upstream: defines it as `wrap wrap<T>::zero`, which Cpp1 takes for another type.
+// upstream-cpp1-error: conflicting declaration
+#include <iostream>
+
+wrap: <T> type = {
+    public v: T;
+    operator=: (out this, x: T) == { v = x; }
+    zero: wrap == (T());
+}
+
+main: () = { std::cout << wrap<int>::zero.v << "\n"; }

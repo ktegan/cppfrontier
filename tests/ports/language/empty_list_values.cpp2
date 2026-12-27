@@ -1,0 +1,27 @@
+// Source: objects.md: `()` is the default-constructed value, written where a
+// list goes or as an argument, which takes the parameter's type. common.md
+// "Lists and commas": a `for` range may be a list, and parentheses around a
+// parenthesized range group it, so `for ((1, 2))` iterates `1` and `2`
+// (upstream iterates the comma operator's value, `{ (1, 2) }`).
+show: (v: std::vector<int>) -> std::string = {
+    s: std::string = "[";
+    for v do (e) { s += std::to_string(e) + " "; }
+    return s + "]";
+}
+make: () -> std::vector<int> = ();
+pair: () -> std::vector<int> = { return ((), 2); }
+sum: <Ts...: type> (xs...: Ts) -> int = {
+    n := 0;
+    for (((xs...))) do (e) { n += e; }
+    return n;
+}
+main: () = {
+    x: int = ();
+    y := 5;
+    y = ();
+    v: std::vector<int> = (());
+    std::cout << x << y << " " << show(()) << show(make()) << show(pair()) << v.size() << "\n";
+    for ((1, 2)) do (e) { std::cout << e; }
+    for (((3, (4)))) do (e) { std::cout << e; }
+    std::cout << " " << sum(1, 2, 3) << "\n";
+}

@@ -1,0 +1,13 @@
+// Experiment checked-noexcept (docs/EXPERIMENTS.md): where `noexcept` cannot be written.
+// flags: -experiment=checked-noexcept
+// expect-error: 'noexcept' takes no condition: it declares that nothing leaves the function by an exception
+// expect-error: 'noexcept' is out of order - a function's parameters are followed by 'throws' or 'noexcept', then '->' and the return type, then the contracts
+// expect-error: 'throws' is out of order
+// expect-error: only a function can be declared 'noexcept'
+// expect-error: a function type needs '-> R' after its parameters, as in '(x: int) noexcept -> void'
+a: () noexcept(true) -> int = 1;
+b: () -> int noexcept = 1;
+c: () noexcept throws = { }
+d: int noexcept = 1;
+e: *(x: int) noexcept = nullptr;
+main: () = { }

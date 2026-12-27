@@ -1,0 +1,13 @@
+// A requirement of a requires-expression that does not parse is reported at
+// the token where it stops, in a simple, compound or nested requirement.
+// expect-error: (8,45): error: '!=' is not part of an expression - is an operand missing?
+// expect-error: (9,41): error: '+' is not part of an expression - is an operand missing?
+// expect-error: (10,48): error: '+' is not part of an expression - is an operand missing?
+// expect-error: (11,38): error: '(' is not part of an expression - is an operand missing?
+
+c1: <T> concept = requires (a: T, b: T) { a != >= b; };
+c2: <T> concept = requires (a: T) { { a + } -> std::same_as<T>; };
+c3: <T> concept = requires (a: T) { requires a + ; };
+c4: <T> concept = requires (a: T) { a(; };
+
+main: () = { }

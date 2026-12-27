@@ -1,0 +1,6 @@
+// expect-error: 4:12 [as-optional-value]
+main: () = {
+    o: std::optional<int> = 1;
+    s := o as std::string;
+    std::cout << s;
+}

@@ -1,0 +1,9 @@
+// cppfrontier: rejects a declaration of `mutable`, a keyword of Cpp1.
+// upstream: emits it as it is, which Cpp1 rejects.
+// expect-error: 'mutable' is a Cpp1 keyword, so it cannot be declared as a name
+// upstream-cpp1-error: before
+// upstream-cpp1-error: mutable
+main: () = {
+    mutable: int = 1;
+    _ = mutable;
+}

@@ -1,0 +1,16 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Namespace-scope
+// objects": a constexpr function, or a member, that names a namespace an
+// earlier Cpp1 line declares, `legacy`, is defined after a later `#include`,
+// which may reopen it, as upstream defines every function after the Cpp1
+// lines. One that names only Cpp2 declarations, `twice`, is defined in place,
+// so the `static_assert` after it can evaluate it.
+#include <iostream>
+namespace legacy { constexpr int k = 1; }
+twice: (x: int) -> int == x * 2;
+static_assert(twice(2) == 4);
+uses_namespace: () -> int == legacy::k2 + legacy::k;
+T: type = {
+    get: (this) -> int == legacy::k2 * 2;
+}
+#include "mixed_cpp1_later_include.h2"
+main: () = std::cout << uses_namespace() << T().get() << from_header() << "\n";

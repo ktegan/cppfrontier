@@ -1,0 +1,43 @@
+// Source: hello-world.md "Order-independent by default": a using-declaration
+// declares its name in its namespace or type, so one that names a Cpp2 type
+// where that scope also declares a function or object of the name, or one
+// that names a function or object where it declares a type, directly or by
+// an earlier using-declaration, is diagnosed at the using-declaration, as two
+// such declarations are: in Cpp1 the function or object hides the type, so
+// `y: X = ();` would not compile. Upstream emits both, and the Cpp1 compiler
+// reports "'X' does not name a type".
+// expect-error: using_type_and_function_error.cpp2(20,5): error: 'X' names both a type and a function in one scope, where Cpp1 would hide the type behind it
+// expect-error: using_type_and_function_error.cpp2(25,5): error: 'f' names both a type and a function
+// expect-error: using_type_and_function_error.cpp2(30,5): error: 'k' names both a type and an object
+// expect-error: using_type_and_function_error.cpp2(35,5): error: 'X' names both a type and a function
+// expect-error: using_type_and_function_error.cpp2(40,5): error: 'X' names both a type and a function
+A: namespace = {
+    X: @value type = { public v: int = 3; }
+    f: (n: int) -> int = n;
+    k: int == 4;
+}
+N: namespace = {
+    using A::X;
+    X: (n: int) -> int = n;
+    y: X = ();
+}
+M: namespace = {
+    using A::f;
+    f: type = { }
+}
+P: namespace = { k: type == int; }
+P: namespace = {
+    using A::k;
+}
+C: namespace = { X: () -> int = 1; }
+Q: namespace = {
+    using A::X;
+    using C::X;
+}
+B: type = { public X: type = { } }
+D: type = {
+    this: B = ();
+    using B::X;
+    X: (this) -> int = 1;
+}
+main: () = { }

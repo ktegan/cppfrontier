@@ -1,0 +1,28 @@
+// `T(x)` of a fundamental or pointer type, also through a type alias or a
+// type template parameter, and `x.T()` of a fundamental type, are `static_cast<T>(x)`: an explicit
+// conversion, as between numbers, from an enumeration or to bool, which
+// never reinterprets a pointer or casts away const (Cpp1's functional cast
+// would; that is `unchecked_cast`). In a template argument, where
+// `int(bool)` may be a function type, it stays as written.
+enum class Level { low = 1, high = 7 };
+
+CP: type == *const int;
+byte: type == u8;
+
+conv: <T> (x) -> T = T(x);
+
+main: () = {
+    d := 2.75;
+    v: std::vector<int> = (1, 2, 3);
+    std::cout << int(d) << " " << double(v.size()) / 2 << " " << char(66) << "\n";
+    i := 5;
+    p: *int = i&;
+    q := CP(p);
+    std::cout << bool(p) << " " << q* << " " << int(Level::high) << "\n";
+    std::cout << (byte(65) as int) << " " << (200.u8() as int) << " " << i64(i) << "\n";
+    w := :(xs...: _) -> std::vector<int> = (int(xs)...);
+    std::cout << w(1.5, 'a', true).size() << "\n";
+    std::cout << conv<int>(d) << " " << conv<std::string>("str") << " " << conv<CP>(p)* << "\n";
+    f := std::function<int(bool)>();
+    std::cout << (f == nullptr) << " " << std::is_same_v<int(bool), decltype(f)::result_type(bool)> << "\n";
+}

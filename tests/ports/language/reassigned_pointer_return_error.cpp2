@@ -1,0 +1,21 @@
+// Source: docs/language/invalidated-view.md: a returned pointer that may still refer to a
+// local dangles, where an assignment before the `return` is conditional, comes
+// after it, gives it another local or reads the pointer itself.
+// errors-from: clang
+// expect-error: (13,80): error: the returned value refers into x, which ends with the function
+// expect-error: (14,103): error: the returned value refers into x, which ends with the function
+// expect-error: (15,64): error: the returned value refers into x, which ends with the function
+// expect-error: (16,75): error: the returned value refers into y, which ends with the function
+// expect-error: (17,67): error: the returned value refers into x, which ends with the function
+// expect-error: (18,57): error: the returned value refers into x, which ends with the function
+// Upstream emits the dangling pointer.
+global: int = 5;
+if_only: (c: bool) -> *int = { x: int = 1; p: *int = x&; if c { p = global&; } return p; }
+in_loop: (n: int) -> *int = { x: int = 1; p: *int = x&; i := 0; while i < n next i++ { p = global&; } return p; }
+before: (c: bool) -> *int = { x: int = 1; p: *int = x&; if c { return p; } p = global&; return p; }
+other_local: () -> *int = { x: int = 1; y: int = 2; p: *int = x&; p = y&; return p; }
+into_local: () -> *int = { x: int = 1; p: *int = global&; p = x&; return p; }
+itself: () -> *int = { x: int = 1; p: *int = x&; p = p; return p; }
+main: () = {
+    std::cout << if_only(true)* << in_loop(1)* << before(false)* << other_local()* << into_local()* << itself()* << "\n";
+}

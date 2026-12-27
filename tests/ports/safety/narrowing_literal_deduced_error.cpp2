@@ -1,0 +1,26 @@
+// A local deduced from a `bool` or character literal has the literal's type,
+// as one deduced from an integer literal does: `b := true` is a `bool`,
+// `c := 'a'` a `char` and `w := U'a'` a `char32_t`, so assigning them a
+// literal they cannot hold is narrowing-assignment, a comparison is checked
+// for mixed signedness, and `c + p` is pointer arithmetic.
+// errors-from: clang
+// expect-error: '2' does not fit in b, of type bool (0 to 1) - write 'unchecked_narrow<bool>(2)' to assign the truncated value
+// expect-error: '256' does not fit in c, of type char (-128 to 127 or 0 to 255)
+// expect-error: '300' does not fit in u, of type char8_t (0 to 255)
+// expect-error: 'w < n' is a mixed signed/unsigned comparison
+// expect-error: + - pointer arithmetic is illegal - use std::span or gsl::span instead
+f: (p: *const int, n: int) = {
+    b := true;
+    b = 2;
+    b = 1;
+    c := 'a';
+    c = 256;
+    c = 255;
+    u := u8'a';
+    u = 300;
+    w := U'a';
+    _ = w < n;
+    _ = c + p;
+}
+
+main: () = { }

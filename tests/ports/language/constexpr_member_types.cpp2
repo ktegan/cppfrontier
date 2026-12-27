@@ -1,0 +1,17 @@
+// Source: objects.md and functions.md `==` functions: a constexpr member
+// function that names only types within its outermost type, even the type
+// being defined or an enclosing one, is defined in its type, whose body sees
+// those types complete, so a constant after the type can evaluate it.
+// Upstream defines it after every type, where the constant cannot.
+outer: type = {
+    public v: int = 0;
+    operator=: (implicit out this, x: int) == { v = x; }
+    operator=: (out this, that) == { v = that.v; }
+    inner: type = {
+        make: () -> outer == outer(4);
+        twice: (o: outer) -> outer == outer(o.v * 2);
+    }
+    doubled: (this) -> outer == inner::twice(this);
+}
+k: int == outer::inner::make().doubled().v;
+main: () = { std::cout << k << "\n"; }

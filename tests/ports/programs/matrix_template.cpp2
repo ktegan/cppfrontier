@@ -1,0 +1,176 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a fixed-size matrix type template with non-type
+// parameters: == member functions and constructors, a two-argument
+// operator[], a member operator template, requires clauses, a recursive
+// determinant with if constexpr, and constants and a static_assert
+// evaluated at compile time. Upstream: a constexpr function used in a
+// constant before its definition.
+
+matrix: <T: type, R: int, C: int> type = {
+    public data: std::array<T, R * C> = ();
+
+    operator=: (out this) == { }
+    operator=: (out this, that) == { }
+    operator==: (this, that) -> bool == data == that.data;
+
+    rows: () -> int == R;
+    cols: () -> int == C;
+
+    identity: () -> matrix
+        requires (R == C)
+    == {
+        m: matrix = ();
+        for 0 ..< R do (i) {
+            m.data[i * C + i] = T(1);
+        }
+        return m;
+    }
+
+    from: (values...: T) -> matrix == {
+        m: matrix = ();
+        i := 0;
+        for :std::initializer_list<T> = (values...) do (v) {
+            m.data[i] = v;
+            i++;
+        }
+        return m;
+    }
+
+    operator[]: (this, i: int, j: int) -> T == data[i * C + j];
+    at: (inout this, i: int, j: int) -> forward T = data[i * C + j];
+
+    operator+: (this, that) -> matrix == {
+        m: matrix = ();
+        for 0 ..< R * C do (k) { m.data[k] = data[k] + that.data[k]; }
+        return m;
+    }
+
+    operator-: (this) -> matrix == {
+        m: matrix = ();
+        for 0 ..< R * C do (k) { m.data[k] = -data[k]; }
+        return m;
+    }
+
+    operator*: <K: int> (this, other: matrix<T, C, K>) -> matrix<T, R, K> == {
+        m: matrix<T, R, K> = ();
+        for 0 ..< R do (i) {
+            for 0 ..< K do (j) {
+                sum: T = ();
+                for 0 ..< C do (k) {
+                    sum += this[i, k] * other[k, j];
+                }
+                m.data[i * K + j] = sum;
+            }
+        }
+        return m;
+    }
+
+    operator*: (this, s: T) -> matrix == {
+        m: matrix = this;
+        for m.data do (inout x) { x *= s; }
+        return m;
+    }
+
+    transpose: (this) -> matrix<T, C, R> == {
+        m: matrix<T, C, R> = ();
+        for 0 ..< R do (i) {
+            for 0 ..< C do (j) {
+                m.data[j * R + i] = this[i, j];
+            }
+        }
+        return m;
+    }
+
+    trace: (this) -> T
+        requires (R == C)
+    == {
+        t: T = ();
+        for 0 ..< R do (i) { t += this[i, i]; }
+        return t;
+    }
+
+    print: (this, name: std::string_view) = {
+        std::cout << name << " (" << R << "x" << C << ")\n";
+        for 0 ..< R do (i) {
+            std::cout << "  ";
+            for 0 ..< C do (j) {
+                std::cout << std::setw(6) << this[i, j];
+            }
+            std::cout << "\n";
+        }
+    }
+}
+
+determinant: <T: type, N: int> (m: matrix<T, N, N>) -> T == {
+    if constexpr N == 1 {
+        return m[0, 0];
+    }
+    else if constexpr N == 2 {
+        return m[0, 0] * m[1, 1] - m[0, 1] * m[1, 0];
+    }
+    else {
+        det: T = ();
+        sign: T = 1;
+        for 0 ..< N do (col) {
+            minor: matrix<T, N - 1, N - 1> = ();
+            for 1 ..< N do (i) {
+                k := 0;
+                for 0 ..< N do (j) {
+                    if j == col { continue; }
+                    minor.data[(i - 1) * (N - 1) + k] = m[i, j];
+                    k++;
+                }
+            }
+            det += sign * m[0, col] * determinant(minor);
+            sign = -sign;
+        }
+        return det;
+    }
+}
+
+power: <T: type, N: int> (m: matrix<T, N, N>, e: int) -> matrix<T, N, N>
+    pre(e >= 0)
+== {
+    result := matrix<T, N, N>::identity();
+    base := m;
+    n := e;
+    while n > 0 {
+        if n % 2 == 1 { result = result * base; }
+        base = base * base;
+        n /= 2;
+    }
+    return result;
+}
+
+m2i: type == matrix<i64, 2, 2>;
+
+fib_matrix: m2i == m2i::from(1, 1, 1, 0);
+fib40: i64 == power(fib_matrix, 40)[0, 1];
+static_assert(fib40 == 102334155);
+
+main: () = {
+    a := matrix<int, 2, 3>::from(1, 2, 3, 4, 5, 6);
+    b := a.transpose();
+    a.print("a");
+    b.print("b");
+    (a * b).print("a*b");
+    (b * a).print("b*a");
+    ((a + a) * 2).print("(a+a)*2");
+    (-a).print("-a");
+
+    m3 := matrix<double, 3, 3>::from(2.0, -1.0, 0.0, -1.0, 2.0, -1.0, 0.0, -1.0, 2.0);
+    std::cout << "det m3 (determinant(m3))$, trace (m3.trace())$\n";
+
+    m4 := matrix<i64, 4, 4>::from(1, 0, 2, -1, 3, 0, 0, 5, 2, 1, 4, -3, 1, 0, 5, 0);
+    std::cout << "det m4 (determinant(m4))$\n";
+    constexpr_det: i64 == determinant(matrix<i64, 3, 3>::from(6, 1, 1, 4, -2, 5, 2, 8, 7));
+    std::cout << "det constexpr (constexpr_det)$\n";
+    std::cout << "fib 40 (fib40)$\n";
+    for 0 ..< 10 do (i) { std::cout << power(fib_matrix, i)[0, 1] << " "; }
+    std::cout << "\n";
+
+    id := matrix<int, 3, 3>::identity();
+    id.at(0, 2) = 7;
+    id.print("id");
+    std::cout << "equal (id == matrix<int, 3, 3>::identity())$\n";
+}

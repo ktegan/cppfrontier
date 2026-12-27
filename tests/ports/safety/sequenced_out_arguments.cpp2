@@ -1,0 +1,57 @@
+// Source: guaranteed initialization (objects.md) with C++17 sequencing: an
+// `out` argument initializes a read that is evaluated after it, a later
+// operand of `<<` or `&&`, a later list element, an assignment's left
+// operand and the assignment itself (`r = make(out r)` assigns), or an
+// `inspect` alternative after its subject, also when the earlier operand
+// passes the `out` argument on every path through it, or whenever it yields
+// the outcome that lets the read be evaluated, however `&&` and `||` are
+// grouped. Locals that one
+// expression initializes are checked in that order, so
+// `second = make(out first)` initializes `first` first. Upstream follows the
+// text: it rejects `v[i] = make(out i)` and the assignment with `first`
+// declared first.
+make: (out x: int) -> int = { x = 1; return 2; }
+parse: (v: int, out n: int) -> bool = { n = v * 10; return v > 0; }
+name: (out s: std::string) -> std::string = { s = "out"; return "list"; }
+main: () = {
+    b: int;
+    std::cout << make(out b) << b << "\n";
+    e: std::string;
+    v: std::vector<std::string> = (name(out e), e);
+    std::cout << v[0] << " " << v[1] << "\n";
+    i: int;
+    w: std::vector<int> = (0, 0, 0);
+    w[i] = make(out i);
+    std::cout << w[0] << w[1] << w[2] << "\n";
+    c: int;
+    if make(out c) == 2 && c == 1 { std::cout << "sequenced\n"; }
+    first: int;
+    second: int;
+    second = make(out first);
+    std::cout << first << second << "\n";
+    d: int;
+    x := inspect make(out d) -> int { is 2 = d + 10; is _ = 0; };
+    std::cout << x << "\n";
+    r: int;
+    r = make(out r);
+    std::cout << r << "\n";
+    for (1, -2) do (k) {
+        n: int;
+        if (inspect k -> bool { is 1 = parse(1, out n); is _ = parse(k, out n); }) && n > 5 {
+            std::cout << "every path " << n << "\n";
+        }
+        else { std::cout << "every path, false " << n << "\n"; }
+    }
+    for (true, false) do (ok) {
+        n: int;
+        if (ok && parse(7, out n)) && n > 5 { std::cout << "grouped " << n << "\n"; }
+        else { std::cout << "grouped, false\n"; continue; }
+    }
+    for (1, -2) do (k) {
+        n: int;
+        if k > 0 && (inspect k -> bool { is 1 = parse(1, out n); is _ = parse(k, out n); }) {
+            std::cout << "grouped inspect " << n << "\n";
+        }
+        else { std::cout << "grouped inspect, false\n"; continue; }
+    }
+}

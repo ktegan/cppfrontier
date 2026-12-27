@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. Adjacent string literals are joined, so the pattern is `ab`.
+// upstream: prints 0. It takes the text between the first and the last quote, `a"
+//   "b`.
+// upstream-output: 0
+#include <iostream>
+S: @regex type = { regex := "a" "b"; }
+main: () = { s: S = (); std::cout << s.regex.search("ab").matched << "\n"; }

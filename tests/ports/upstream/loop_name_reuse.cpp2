@@ -1,0 +1,11 @@
+// cppfrontier: prints 3. Two loops of a function may have the same name.
+// upstream: emits the same labels for both.
+// upstream-cpp1-error: duplicate label
+#include <iostream>
+
+main: () = {
+    i := 0;
+    outer: while i < 3 { while true { i++; break outer; } }
+    outer: while i < 3 { while true { i++; continue outer; } }
+    std::cout << i << "\n";
+}

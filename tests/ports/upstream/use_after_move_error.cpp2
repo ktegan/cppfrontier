@@ -1,0 +1,13 @@
+// cppfrontier: rejects the use of `s` after `move s`.
+// upstream: reads the moved-from string.
+// errors-from: clang
+// expect-error: s was moved on line 11 and is used here
+// upstream-output: 0
+#include <iostream>
+#include <string>
+take: (move s: std::string) -> std::string = { return s; }
+main: () = {
+    s: std::string = "a";
+    _ = take(move s);
+    std::cout << s.size() << "\n";
+}

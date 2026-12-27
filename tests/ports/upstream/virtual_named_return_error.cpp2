@@ -1,0 +1,14 @@
+// cppfrontier: rejects a virtual function with named return values, whose result type
+//   each class would declare.
+// upstream: emits a result type in each class, so the override's return type differs.
+// expect-error: a virtual function cannot have named return values
+// upstream-cpp1-error: invalid covariant return type for
+B: type = {
+    f: (virtual this) -> (x: int, y: int) = { x = 1; y = 2; }
+}
+D: type = {
+    this: B = ();
+    f: (override this) -> (x: int, y: int) = { x = 3; y = 4; }
+}
+
+main: () = { }

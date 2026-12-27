@@ -1,0 +1,23 @@
+// Source: expressions.md "inspect": literal value patterns of every kind,
+// string, raw string, character, floating, signed, user-defined (`"c"s`,
+// `5s`) and interpolated alternative values.
+#include <string>
+#include <chrono>
+using namespace std::literals;
+
+f: (s: std::string) -> int = inspect s -> int {
+    is "a" = 1;
+    is R"(b)" = 2;
+    is "c"s = 3;
+    is _ = 0;
+};
+g: (c: char) -> int = inspect c -> int { is 'x' = 1; is _ = 0; };
+h: (d: double) -> int = inspect d -> int { is 1.5 = 1; is -2.5 = 2; is +3.0 = 3; is _ = 0; };
+b: (x: bool, y: bool) -> int = inspect x -> int { is !(y) = 1; is _ = 0; };
+t: (d: std::chrono::seconds) -> int = inspect d -> int { is 5s = 5; is _ = 0; };
+n: (x: int) -> std::string = inspect x -> std::string { is 1 = "one (x)$"; is _ = "other (x + 1)$"; };
+
+main: () = {
+    std::cout << f("a") << f("b") << f("c") << f("d") << g('x') << g('y') << h(1.5) << h(-2.5) << h(3.0) << h(0) << "\n";
+    std::cout << b(true, false) << b(true, true) << t(5s) << t(6s) << n(1) << n(2) << "\n";
+}

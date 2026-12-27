@@ -1,0 +1,12 @@
+// Source: metafunctions.md "hashable" and "Applying metafunctions using @":
+// `@hashable` hashes each data member with `std::hash` of its type, and
+// applies before the metafunctions after it, so an enumerator or `regex`
+// member, which `@enum` or `@regex` types later, has no type to hash yet.
+// Upstream emits `std::hash<>` for it, which does not compile.
+// expect-error: (8,33): error: '@hashable' cannot hash 'a', which has no type
+// expect-error: (9,34): error: '@hashable' cannot hash 'regex', which has no type
+color: @hashable @enum type = { a; b; }
+words: @hashable @regex type = { regex := "a+"; }
+// After them, the type's own members are hashed.
+shade: @enum @hashable type = { a; b; }
+main: () = { }

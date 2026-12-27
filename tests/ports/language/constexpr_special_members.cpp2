@@ -1,0 +1,40 @@
+// Source: functions.md "==" functions and types.md "operator=": every
+// operator= declared with `==` is constexpr, the destructor included, so a
+// type whose special members are all `==` is a literal type, usable in a
+// constant. The generated move constructor and assignments are constexpr too.
+#include <iostream>
+
+C: type = {
+    public v: int = 0;
+    operator=: (out this) == { }
+    operator=: (implicit out this, x: int) == { v = x; }
+    operator=: (out this, that) == { v = that.v + 1; }
+    operator=: (move this) == { }
+}
+
+W: <T> type = {
+    public t: T = ();
+    operator=: (out this, x: T) == { t = x; }
+    operator=: (out this, that) == { }
+    operator=: (move this) == { }
+}
+
+f: () -> int == {
+    a: C = 5;
+    b := a;
+    b = 7;
+    c: C = ();
+    c = b;
+    c = (move b);
+    return c.v;
+}
+
+k: C == 3;
+w: W<long> == 4;
+
+main: () = {
+    static_assert(f() == 8);
+    static_assert(k.v == 3);
+    static_assert(w.t == 4);
+    std::cout << f() << k.v << w.t << "\n";
+}

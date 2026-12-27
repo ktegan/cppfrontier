@@ -1,0 +1,6 @@
+// cppfrontier: prints 7. `0o7` is an octal literal, the Cpp1 literal 07.
+// upstream: passes it on, and Cpp1 reads a 0 with the suffix `o7`.
+// upstream-cpp1-error: unable to find numeric literal operator
+#include <iostream>
+
+main: () = { std::cout << 0o7 << "\n"; }

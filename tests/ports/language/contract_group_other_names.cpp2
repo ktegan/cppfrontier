@@ -1,0 +1,35 @@
+// Source: contracts.md "Contract groups" and LANGUAGE.md "Contracts": a group
+// is an object, so a namespace, type or function of the program named like a
+// predefined group, as `testing`, leaves the name the predefined `cpp2::` group;
+// an object that a using-declaration names is the group.
+predefined: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "predefined group: " << msg << "\n";
+}
+
+testing: namespace = {
+    check: (x: int) pre<testing>(x > 0, "in namespace testing") = { }
+}
+
+null_safety: type = {
+    check: (x: int) = { assert<null_safety>(x > 0, "in type null_safety"); }
+}
+
+type_safety: (x: int) -> int = x;
+
+f: (x: int) pre<type_safety>(x > 0, "beside function type_safety") = { }
+
+namespace lib { inline cpp2::contract_group testing{[](const char* msg, std::source_location) { std::cout << "lib group: " << msg << "\n"; }}; }
+U: namespace = {
+    using lib::testing;
+    g: () = { assert<testing>(false, "through a using-declaration"); }
+}
+
+main: () = {
+    cpp2::testing.set_handler(predefined&);
+    cpp2::null_safety.set_handler(predefined&);
+    cpp2::type_safety.set_handler(predefined&);
+    testing::check(0);
+    null_safety::check(0);
+    f(type_safety(0));
+    U::g();
+}

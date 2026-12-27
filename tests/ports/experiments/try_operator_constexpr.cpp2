@@ -1,0 +1,29 @@
+// Experiment try-operator (docs/experiments/try-operator.md): `e?` in a `==`
+// function evaluates at compile time, its early return included.
+// flags: -experiment=try-operator
+// cxx-std: c++23
+#include <expected>
+#include <iostream>
+#include <optional>
+
+half: (x: int) -> std::optional<int> == {
+    if x % 2 != 0 { return std::nullopt; }
+    return x / 2;
+}
+quarter: (x: int) -> std::optional<int> == {
+    h := half(x)?;
+    return half(h)?;
+}
+checked: (x: int) -> std::expected<int, int> == {
+    if x < 0 { return std::unexpected(x); }
+    return x;
+}
+next: (x: int) -> std::expected<int, int> == checked(x)? + 1;
+
+main: () = {
+    static_assert(quarter(8).value() == 2);
+    static_assert(!quarter(6).has_value());
+    static_assert(next(1).value() == 2);
+    static_assert(next(-3).error() == -3);
+    std::cout << quarter(12).value() << " " << next(-1).error() << "\n";
+}

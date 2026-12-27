@@ -1,0 +1,10 @@
+towns: 7, roads: 18
+bfs from Aston: Aston Birch Cobb Fenn Dale Eyre
+Aston to Eyre: Aston -> Cobb -> Fenn -> Eyre (20 km)
+Dale to Fenn: Dale -> Cobb -> Fenn (13 km)
+Birch to Isle: unreachable
+course order: intro data logic algos compilers
+course order: none, the plan has a cycle
+  cycle among: algos compilers data
+components of the numbers graph: 10
+1 to 12: cost 1.3333333333333333 via 1 3 6 12

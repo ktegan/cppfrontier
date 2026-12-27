@@ -1,0 +1,7 @@
+// expect-error: 6:21 [invalid-operands]
+pt: type = { public x: int = 0; }
+main: () = {
+    a: pt = ();
+    b: pt = ();
+    std::cout << (a + b).x;
+}

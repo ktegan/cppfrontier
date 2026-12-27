@@ -1,0 +1,14 @@
+// cppfrontier: rejects a template template parameter, which it does not support.
+// upstream: drops the `<T>` and emits `typename C`, so `C<int>` does not compile.
+// expect-error: template template parameters are not supported
+// upstream-cpp1-error: is not a template
+#include <vector>
+
+f: <C: <T> type> () = {
+    c: C<int> = ();
+    _ = c;
+}
+
+main: () = {
+    f<std::vector>();
+}

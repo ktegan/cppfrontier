@@ -1,0 +1,32 @@
+// A grouped list `((a, b))` is one braced element, `{{a, b}}`, also as an
+// item of a list or inside another grouping: `(((1, 2)), ((3, 4)))` is
+// `{{{1, 2}}, {{3, 4}}}` and `(((1, 2)))` is `{{{1, 2}}}` (LANGUAGE.md
+// "Constructors are `explicit`").
+VV: type == std::vector<std::vector<int>>;
+pt: @struct type = { x: int = 0; y: int = 0; }
+grid: @struct type = { cells: std::array<pt, 2> = (); }
+
+mk: () -> VV = (((1, 2)), ((3, 4, 5)));
+mk2: () -> VV = { return (((7, 8))); }
+size_of_first: (v: VV = (((1, 2, 3)))) -> std::size_t = v[0].size();
+H: type = {
+    public m: VV = (((4, 5)), (6, 7));
+    operator=: (out this) = { }
+    operator=: (out this, x: int) = { m = (((x, x))); }
+}
+
+main: () = {
+    a := mk();
+    std::cout << a.size() << " " << a[1].size() << " " << mk2()[0][1] << " " << size_of_first() << "\n";
+    b: VV = (((1, 2)));
+    c := :std::vector<VV> = ((((1, 2))));
+    std::cout << b.size() << " " << b[0].size() << " " << c.size() << " " << c[0][0].size() << "\n";
+    h: H = (9);
+    h = 3;
+    std::cout << h.m.size() << " " << h.m[0][1] << "\n";
+    v: VV = ();
+    v = (((1, 2)), ((3, 4)));
+    std::cout << v.size() << " " << v[1][0] << "\n";
+    g: grid = ((((1, 1), (2, 2))));
+    std::cout << g.cells[1].x << "\n";
+}

@@ -1,0 +1,11 @@
+hello: 59 instructions
+Hello World!
+steps 583
+reverse: 'desserts'
+disassembly: input move(1) input transfer(-1) move(-1) add(-48) output 
+3+4 = 7
+clear: add(5) clear add(3) clear add(1) output 
+'+[-]]': error unmatched ']' at 4
+'[[+]': error unmatched '[' at 0
+'+[]-': ok, add(1) jump_zero(2) jump_back(1) add(-1) 
+infinite loop halted: false after 50 steps

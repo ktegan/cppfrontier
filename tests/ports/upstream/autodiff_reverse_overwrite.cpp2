@@ -1,0 +1,17 @@
+// cppfrontier: prints 27 27. The backprop pass restores the value of `r` that the
+//   second assignment overwrites.
+// upstream: prints 27 45. It uses the final value of `r`.
+// upstream-output: 27 45
+#include <iostream>
+ns: namespace = {
+ad: @autodiff<"reverse"> type = {
+    f: (x: double) -> (r: double) = { r = x * x; r = r * x; }
+}
+}
+main: () = {
+    x_b: double = 0.0;
+    r_b: double = 1.0;
+    r := ns::ad::f_b(3.0, x_b, r_b);
+    _ = r_b;
+    std::cout << r << " " << x_b << "\n";
+}

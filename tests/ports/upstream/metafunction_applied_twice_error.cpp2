@@ -1,0 +1,7 @@
+// cppfrontier: rejects a metafunction written twice with the same arguments.
+// upstream: applies it twice.
+// expect-error: '@copyable' is applied twice
+// upstream-output: 1
+#include <iostream>
+S: @copyable @copyable type = { public x: int = 1; operator=: (out this) = { } }
+main: () = { s: S = (); std::cout << s.x << "\n"; }

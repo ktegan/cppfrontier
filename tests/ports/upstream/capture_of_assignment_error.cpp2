@@ -1,0 +1,11 @@
+// cppfrontier: rejects a capture of an assignment, which is not a value.
+// upstream: prints `2 2`. It assigns where the capture is taken.
+// expect-error: an assignment is not a value
+// upstream-output: 2 2
+#include <iostream>
+
+main: () = {
+    x: int = 1;
+    f := :() -> int = (x = 2)$;
+    std::cout << f() << " " << x << "\n";
+}

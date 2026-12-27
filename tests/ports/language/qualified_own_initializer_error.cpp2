@@ -1,0 +1,27 @@
+// Source: Cpp1 examples that read a variable in its own initializer.
+// A qualified name that finds the declaration being initialized names it as
+// its unqualified name does: through its namespace, the global namespace, a
+// namespace alias or its type, also in an interpolation. One that finds
+// another declaration of that name, an address and a compile-time mention
+// are no use.
+// expect-error: (16,18): error: 'N::g' cannot be used in its own initializer
+// expect-error: (17,15): error: 'N::k' cannot be used in its own initializer
+// expect-error: (18,26): error: 'A::s' cannot be used in its own initializer
+// expect-error: (20,18): error: '::N::M::m' cannot be used in its own initializer
+// expect-error: (26,10): error: '::t' cannot be used in its own initializer
+// expect-error: (27,33): error: 'T::x' cannot be used in its own initializer
+A: namespace == N;
+N: namespace = {
+    m: int = 1;
+    g: int = 2 * N::g;
+    k: int == N::k + 1;
+    s: std::string = "a$(A::s)$";
+    M: namespace = {
+        m: int = ::N::M::m + ::N::m;
+        p: *int = N::M::p&;
+        q: int = sizeof(N::M::q);
+    }
+    n: int = N::m;
+}
+t: int = ::t;
+T: type = { public x: int = 1 + T::x; }

@@ -1,0 +1,45 @@
+// Source: docs/LANGUAGE.md (integer division checks). A fold over `/`, `%`,
+// `/=` or `%=` checks the operand after `...`: each divisor of a left fold,
+// `(... / xs)` (not its first element, the dividend) and `(init / ... / xs)`,
+// and the last divisor of a binary right fold, `(xs / ... / last)`, with
+// the type of its dividend, so a `double` dividend is not checked. A unary
+// right fold `(xs / ...)` is not checked. Upstream's check of `(... / xs)`
+// does not compile.
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <source_location>
+#include <stdexcept>
+
+report: (msg: * const char, copy where: std::source_location) = {
+    throw(std::runtime_error(std::filesystem::path(where.file_name()).filename().string() +
+        "(" + std::to_string(where.line()) + "): " + msg));
+}
+
+attempt: (f: std::function<() -> std::string>) = {
+    try { std::cout << f() << "\n"; }
+    catch (e: std::exception) { std::cout << e.what() << "\n"; }
+}
+
+divide: (xs...: _) -> _ = (... / xs);
+divide_from: (init: int, xs...: int) -> int = (init / ... / xs);
+modulo_from: (init: int, xs...: int) -> int = (init % ... % xs);
+divide_into: (last: int, xs...: int) -> int = (xs / ... / last);
+divide_right: (xs...: int) -> int = (xs / ...);
+divide_assign: (inout x: int, xs...: int) = { (x /= ... /= xs); }
+
+main: () = {
+    cpp2::type_safety.set_handler(report&);
+    attempt(:() -> std::string = cpp2::to_string(divide(100, 5, 2)));
+    attempt(:() -> std::string = cpp2::to_string(divide(0, 5)));
+    attempt(:() -> std::string = cpp2::to_string(divide(7)));
+    attempt(:() -> std::string = cpp2::to_string(divide(100, 0)));
+    attempt(:() -> std::string = cpp2::to_string(divide(1.0, 2, 0)));
+    attempt(:() -> std::string = cpp2::to_string(divide_from(100, 5, 0)));
+    attempt(:() -> std::string = cpp2::to_string(modulo_from(17, 5, 0)));
+    attempt(:() -> std::string = cpp2::to_string(divide_into(2, 100, 10)));
+    attempt(:() -> std::string = cpp2::to_string(divide_into(0, 100, 10)));
+    attempt(:() -> std::string = cpp2::to_string(divide_right(100, 10, 2)));
+    attempt(:() -> std::string = { x := 100; divide_assign(x, 5, 2); return cpp2::to_string(x); });
+    attempt(:() -> std::string = { x := 100; divide_assign(x, 0); return cpp2::to_string(x); });
+}

@@ -1,0 +1,18 @@
+// cppfrontier: rejects a contract on a function without a body, which would check it.
+// upstream: drops the contract.
+// expect-error: a function without a body cannot have contracts
+// upstream-output: 0
+#include <iostream>
+
+B: type = {
+    f: (virtual this, x: int) pre(x > 0);
+}
+D: type = {
+    this: B = ();
+    f: (override this, x: int) = { std::cout << x << "\n"; }
+}
+
+main: () = {
+    d: D = ();
+    d.f(0);
+}

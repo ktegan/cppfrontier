@@ -1,0 +1,14 @@
+// The expression body of a function that returns a value is that value, as
+// `return`'s is: an expansion ending it is a list of values, and an
+// assignment is no value. A body that returns nothing is a statement.
+// expect-error: (8,28): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (9,26): error: a pack expansion '...' is a list of values, so it is an item of a list, as in 'f(xs...)' - to combine the values, write a fold, as '(xs + ...)'
+// expect-error: (10,21): error: a pack expansion is not a statement - write '_ = (xs, ...);' to evaluate each element
+// expect-error: (12,18): error: an assignment is not a value - write it as its own statement, before the expression that uses it
+f: (xs...: int) -> int = xs...;
+g: (xs...: int) -> _ = xs...;
+h: (xs...: int) = xs...;
+x: int = 0;
+k: () -> int = x = 1;
+t: () -> int = throw(1);
+main: () = { }

@@ -1,0 +1,65 @@
+// A member template whose value template parameter's type is a member type
+// alias or a nested type of an enclosing type, defined out of line, where
+// the head names an alias by its value, `template<T N>` for `N: count` with
+// `count: type == T`, and a nested type qualified, `template<plain::item I>`;
+// so does the result struct of one, defined after its type when it holds it.
+// Upstream leaves them unqualified, which does not compile.
+
+plain: type = {
+    count: type == int;
+    lim: int == 3;
+    item: @struct type = { v: int = 1; }
+    at: <N: count> (this) -> int = N;
+    dflt: <N: count = lim> (this) -> int = N;
+    arr: <A: std::array<count, 2>> () -> count = A[1];
+    field: <I: item> () -> int = I.v;
+    inner: <N: count> type = {
+        get: () -> count = N;
+        put: <M: count> () -> count = M + N;
+        deep: <K: count> type = {
+            sum: <L: count> () -> count = K + L + N;
+        }
+    }
+}
+
+tpl: <T> type = {
+    count: type == T;
+    lim: T == 3;
+    at: <N: count> (this) -> T = N;
+    dflt: <N: count = lim> (this) -> T = N;
+    pair: <N: count, M: count> () -> (a: count, b: count) = { a = N; b = M; }
+    link: <N: count> () -> (a: std::vector<tpl>, b: count) = { a = (); b = N; }
+    size: type == std::vector<T>::size_type;
+    again: type == size;
+    sized: <S: again> () -> size = S;
+    inner: <N: count> type = {
+        get: () -> count = N;
+        g: <V: count = lim> () -> count = V + N;
+    }
+}
+
+ns: namespace = {
+    nt: <U> type = {
+        sz: type == std::size_t;
+        f: <S: sz> () -> sz = S + sizeof(U);
+        inner: type = {
+            h: <S: sz> () -> sz = S + 1;
+        }
+    }
+}
+
+aa: std::array<int, 2> == (1, 9);
+it: plain::item == (7);
+
+main: () = {
+    p: plain = ();
+    std::cout << p.at<2>() << " " << p.dflt() << " " << plain::arr<aa>() << " "
+              << plain::field<it>() << "\n";
+    std::cout << plain::inner<3>::get() << " " << plain::inner<3>::put<1>() << " "
+              << plain::inner<1>::deep<2>::sum<3>() << "\n";
+    t: tpl<int> = ();
+    r := tpl<int>::pair<4, 5>();
+    std::cout << t.at<2>() << " " << t.dflt() << " " << r.a << r.b << " " << tpl<int>::sized<6>() << tpl<int>::link<7>().b
+              << " " << tpl<int>::inner<5>::get() << " " << tpl<int>::inner<5>::g() << "\n";
+    std::cout << ns::nt<char>::f<4>() << " " << ns::nt<int>::inner::h<4>() << "\n";
+}

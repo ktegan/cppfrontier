@@ -1,0 +1,14 @@
+health=2 position=3 tag=1 velocity=2 
+entity 1 at (3, 6)
+entity 2 at (5, 5)
+entity 3 at (0.5, 0)
+applied 20 commands
+entity 2 hp 26
+entity 3 hp 77
+alpha at x=7
+destroy b removed 2 components
+health=1 position=2 tag=1 velocity=2 
+grid_paths(10, 10) = 184756 (hits 81, misses 120)
+grid_paths(16, 16) = 601080390 (hits 225, misses 288)
+4 4 3
+word cache hits 1, misses 2

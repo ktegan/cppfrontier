@@ -1,0 +1,48 @@
+// Source: types.md "Type aliases and object aliases": a member's declaration
+// is in its type, and in the types enclosing it, which are incomplete there,
+// so it, also a type alias, cannot evaluate their member functions or their
+// constants defined after them, before or after it, also in a nested type
+// that the type holds whole; a nested type defined after its type, as one
+// that names it or one it does not hold (a nested template), a template's own
+// members, and operands of `sizeof` and `decltype` can.
+// expect-error: (18,26): error: 'arr' cannot evaluate 'size' in its declaration: it is defined only after its type 'G' is complete
+// expect-error: (19,24): error: 'b' cannot evaluate 'later' in its declaration: it is defined only after its type 'G' is complete
+// expect-error: (20,24): error: 'c' cannot evaluate 'k' in its declaration: it is defined only after its type 'G' is complete
+// expect-error: (21,34): error: 'f' cannot evaluate 'size' in its declaration: it is defined only after its type 'G' is complete
+// expect-error: (29,40): error: 'b' cannot evaluate 'Outer::sz' in its declaration: it is defined only after its type 'Outer' is complete
+// expect-error: (46,32): error: 'A' cannot evaluate 'size' in its declaration: it is defined only after its type 'Alias' is complete
+G: type = {
+    size: () -> int == 4;
+    k: int == size();
+    n: int == 2;
+    arr: std::array<int, size()> = ();
+    b: std::array<int, later()> = ();
+    c: std::array<int, k> = ();
+    f: (this, x: std::array<int, size()>) -> int = x.ssize();
+    d: std::array<int, n> = ();
+    e: std::array<int, sizeof(size())> = ();
+    later: () -> int == 3;
+    operator=: (out this) = { }
+}
+Outer: type = {
+    i: Inner = ();
+    Inner: type = { b: std::array<int, Outer::sz()> = (); }
+    sz: () -> int == 3;
+}
+Fine: type = {
+    sz: () -> int == 3;
+    Inner: type = { b: std::array<int, Fine::sz()> = (); }
+}
+Templates: type = {
+    sz: () -> int == 3;
+    T: <U> type = { b: std::array<U, sz()> = (); }
+}
+Own: <U> type = {
+    sz: () -> int == 3;
+    b: std::array<U, sz()> = ();
+}
+Alias: type = {
+    size: () -> int == 4;
+    A: type == std::array<int, size()>;
+}
+main: () = { }

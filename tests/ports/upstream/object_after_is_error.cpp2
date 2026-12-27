@@ -1,0 +1,11 @@
+// cppfrontier: rejects an object's name after `is`, and suggests `x is (y)`.
+// upstream: emits `is<y>(x)`, which does not compile.
+// expect-error: 'y' is a value, but a name after 'is' is a type
+// upstream-cpp1-error: is<y>(int)
+#include <iostream>
+
+main: () = {
+    x: int = 1;
+    y: int = 1;
+    std::cout << (x is y) << "\n";
+}

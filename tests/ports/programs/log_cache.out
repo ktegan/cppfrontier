@@ -1,0 +1,11 @@
+y.js: hits=1 avg=3ms users=eve
+about.html: hits=1 avg=10ms users=ann
+x.css: hits=1 avg=2ms users=dee
+evicted about.html
+evicted index.html
+evicted img.png
+line 5: no '=' in 'oops'
+line 6: bad ms
+line 10: missing field
+first word: hello of 17
+colour is blue (colour=blue)

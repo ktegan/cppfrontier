@@ -1,0 +1,16 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Namespace-scope
+// objects": a constexpr function that names a word of a later Cpp1 line,
+// `later_fn`, or may call an operator one declares, is defined with the other
+// functions, so a constant that names it, before or after that line, in a
+// namespace or naming such a constant, is defined after it.
+#include <iostream>
+V: @struct type = { public x: int = 1; }
+early: int == twice(V(2));
+twice: (v: V) -> int == (v + v).x;
+tripled: (x: int) -> int == later_fn(x);
+ns: namespace = { kn: int == tripled(2) + 1; }
+constexpr V operator+(V a, V b) { return V{a.x + b.x}; }
+constexpr int later_fn(int x) { return x * 3; }
+kk: int == twice(V(1)) + tripled(1);
+chain: int == kk + 1;
+main: () = std::cout << early << " " << kk << " " << ns::kn << " " << chain << "\n";

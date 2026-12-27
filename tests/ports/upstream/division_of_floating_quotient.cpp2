@@ -1,0 +1,12 @@
+// cppfrontier: prints `inf`. The numerator `x / i` is a `double`, so the division is not
+//   checked.
+// upstream: checks the operand just before the operator, the integer `i`.
+// upstream-failure: integer division by zero attempt detected
+#include <iostream>
+
+main: () = {
+    x: double = 1.0;
+    i: int = 2;
+    zero: int = 0;
+    std::cout << (x / i / zero) << "\n";
+}

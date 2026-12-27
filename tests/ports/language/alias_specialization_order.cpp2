@@ -1,0 +1,45 @@
+// Source: hello-world.md "Order-independent by default": a type alias of a
+// specialization of a type template, which names only types declared ahead,
+// is defined with the type declarations, so it is ordered like the type it
+// names: a type that holds it whole follows that type's definition, one
+// that names it only through a pointer does not, and a signature or alias
+// may name it before its declaration; across namespaces, reopened ones, and
+// a held chain through aliases.
+// Upstream: defines each alias in source order, so the Cpp1 compiler reports
+// it undeclared or its type incomplete.
+D_t: @union <T: type> type = {
+    num: T;
+    arr: std::shared_ptr<A>;
+}
+D: type == D_t<double>;
+N: namespace = {
+    E_t: <T: type> type = { public items: Many<J> = (); }
+    E: type == E_t<int>;
+}
+J_t: <T: type> type = {
+    public d: D = ();
+    public e: N::E = ();
+    make: (this) -> B = ();
+}
+J: type == J_t<int>;
+A: type == std::vector<J>;
+N: namespace = {
+    Many: <T> type == std::vector<std::shared_ptr<T>>;
+}
+B_t: <T: type> type = { public n: T = 3; }
+B: type == B_t<int>;
+R: namespace = {
+    Holder_t: <T: type> type = { public part: Part = (); }
+    Holder: type == Holder_t<int>;
+}
+R: namespace = {
+    Part_t: <T: type> type = { public p: T = 5; of: (this, h: Holder) -> T = h.part.p; }
+    Part: type == Part_t<int>;
+}
+main: () = {
+    j: J = ();
+    j.d.set_arr(std::make_shared<A>(2));
+    j.e.items.push_back(std::make_shared<J>());
+    std::cout << j.d.arr()*.size() << " " << j.e.items.size() << " " << j.make().n << " "
+              << R::Part().of(R::Holder()) << "\n";
+}

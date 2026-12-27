@@ -1,0 +1,10 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and declarations.md: Cpp2
+// declarations may be in any order. An enumerator whose value names a macro
+// that only a later `#define` defines is a constant like any other: its
+// definition follows that line, and its type need not, so Cpp1 code between
+// them can use the type.
+#include <iostream>
+color: @enum<int> type = { green; red := FIRST; }
+inline int use(color c) { return c.get_raw_value(); }
+#define FIRST 3
+main: () = { std::cout << use(color::red) << " " << use(color::green) << "\n"; }

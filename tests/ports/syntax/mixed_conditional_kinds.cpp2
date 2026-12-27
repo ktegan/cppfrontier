@@ -1,0 +1,32 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a name declared as a type in
+// one branch of an `#if` and as an object, function or using-declaration in
+// another is of unknown kind, as a name of Cpp1 code: `k` is not a type and
+// an object in one scope, and `7 is k` is not a value after `is`. Each
+// branch compiles.
+#define SQUARE
+#ifdef NOT_DEFINED
+k: int = 1;
+is_k: () -> bool = 7 is (k);
+#else
+k: type == int;
+is_k: () -> bool = 7 is k;
+#endif
+#ifdef SQUARE
+m: (x: int) -> int = x * x;
+#else
+m: type == int;
+#endif
+#ifndef SQUARE
+n: (x: int) -> int = x * x;
+#else
+n: type == int;
+#endif
+N: namespace = { g: (x: int) -> int = x + 1; }
+#ifdef SQUARE
+g: type == int;
+#else
+using N::g;
+#endif
+main: () = {
+    std::cout << is_k() << " " << m(3) << " " << n(3) << " " << g(3) << "\n";
+}

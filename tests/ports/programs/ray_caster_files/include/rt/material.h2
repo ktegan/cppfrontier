@@ -1,0 +1,34 @@
+// Materials as a variant of plain structs.
+#include <variant>
+#include "rt/vec3.h2"
+
+rt: namespace = {
+
+matte: @struct type = { albedo: double = 0.5; }
+checker: @struct type = { scale: double = 1.0; dark: double = 0.2; light: double = 0.9; }
+emissive: @struct type = { glow: double = 1.0; }
+
+material: type == std::variant<matte, checker, emissive>;
+
+checker_at: (c: checker, p: vec3) -> double = {
+    ix := cpp2::unchecked_narrow<int>(std::floor(p.x / c.scale));
+    iz := cpp2::unchecked_narrow<int>(std::floor(p.z / c.scale));
+    if (ix + iz) % 2 == 0 { return c.light; }
+    return c.dark;
+}
+
+reflectance: (m: material, p: vec3) -> double = inspect m -> double {
+    is matte = std::get<matte>(m).albedo;
+    is checker = checker_at(std::get<checker>(m), p);
+    is emissive = std::get<emissive>(m).glow;
+    is _ = 0.0;
+};
+
+material_name: (m: material) -> std::string = inspect m -> std::string {
+    is matte = "matte";
+    is checker = "checker";
+    is emissive = "emissive";
+    is _ = "unknown";
+};
+
+}

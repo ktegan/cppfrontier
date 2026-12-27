@@ -1,0 +1,15 @@
+// The functions of the dangling_view_cpp2_header_error port, whose results
+// refer into an argument or into the object.
+headed: namespace = {
+mks: () -> std::string = "a string long enough to live on the heap";
+mkv: () -> std::vector<int> = (1, 2, 3);
+first: (v: std::vector<int>) -> forward const int = v[0];
+again: (v: std::vector<int>) -> forward const int = first(v);
+word: (s: std::string) -> std::string_view = s;
+view_of: (x) -> std::string_view = x;
+record: type = {
+    name: std::string = "a record whose name lives on the heap";
+    operator=: (out this) = { }
+    label: (this) -> std::string_view = name;
+}
+}

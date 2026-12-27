@@ -1,0 +1,11 @@
+// cppfrontier: prints `caught`. A path that ends in `throw` needs nothing
+//   initialized.
+// upstream: reports the `out` parameter as uninitialized.
+// upstream-error: local variable x is used before it was initialized
+#include <iostream>
+f: (out x: int) = { throw(1); }
+main: () = {
+    a: int = 5;
+    try { f(out a); }
+    catch (_) { std::cout << "caught\n"; }
+}

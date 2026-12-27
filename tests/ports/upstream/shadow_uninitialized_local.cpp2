@@ -1,0 +1,14 @@
+// cppfrontier: prints 1 and 2. Lookup tells a local from an outer uninitialized one
+//   of the same name.
+// upstream: rejects the inner name.
+// upstream-error: cannot have the same name as an uninitialized variable in the same function
+#include <iostream>
+main: () = {
+    x: int;
+    {
+        x: int = 1;
+        std::cout << x << "\n";
+    }
+    x = 2;
+    std::cout << x << "\n";
+}

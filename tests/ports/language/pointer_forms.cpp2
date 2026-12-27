@@ -1,0 +1,87 @@
+// Source: written from the Cpp2 docs (common.md postfix operators,
+// functions.md parameter passing, expressions.md is and as): pointers
+// through packs, captures, postfix chains `p*&` and `x&*`, every passing
+// style, `is` and `as` on pointers in an inspect, and pointers in constant
+// expressions.
+g: int = 7;
+
+sum: (ps...: *int) -> int = (ps* + ... + 0);
+addresses: <Ts...: type> (inout xs...: Ts) -> int = sum(xs&...);
+
+by_in: (p: *int) -> int = p*;
+by_inout: (inout p: *int) = { p = g&; }
+by_out: (out p: *int) = { p = g&; }
+by_copy: (copy p: *int) -> int = { p = g&; return p*; }
+by_move: (move p: *int) -> int = p*;
+by_forward: <T> (forward p: T) -> int = p*;
+by_in_ref: (in_ref p: *int) -> int = p*;
+through: (pp: **int) = { pp* = g&; }
+returned: (inout x: int) -> *int = x&;
+
+B: @polymorphic_base type = { }
+D1: type = { this: B = (); public x: int = 1; }
+D2: type = { this: B = (); public y: int = 2; }
+describe: (pb: *B) -> std::string = inspect pb -> std::string {
+    is *D1 = "D1";
+    is *D2 = "D2";
+    is _ = "B";
+};
+first_x: (pb: *const B) -> int = {
+    if pb is *const D1 { return (pb as *const D1)*.x; }
+    return -1;
+}
+
+k: int == 5;
+kp: *const int == k&;
+read: (p: *const int) -> int == p*;
+middle: () -> int == {
+    a: std::array<int, 3> = (1, 2, 3);
+    p := a[1]&;
+    return p* + read(p);
+}
+
+main: () = {
+    x := 1;
+    y := 2;
+    std::cout << sum(x&, y&) << " " << addresses(x, y) << "\n";
+
+    p := x&;
+    std::cout << (p*& == p) << (x&* == x) << ((x&)* == 1) << "\n";
+    l := :() -> int = x&$*;
+    m := :() -> *int = p$;
+    std::cout << l() << m()* << "\n";
+    pp := p&;
+    std::cout << (pp**& == p) << "\n";
+    s := std::string("hi");
+    std::cout << s&*.size() << (s&)*.size() << s.c_str()* << "\n";
+
+    std::cout << by_in(p) << by_in(x&) << "\n";
+    q := x&;
+    by_inout(q);
+    std::cout << q* << "\n";
+    r: *int;
+    by_out(out r);
+    std::cout << r* << "\n";
+    t := x&;
+    std::cout << by_copy(t) << t* << "\n";
+    std::cout << by_move(x&) << by_forward(t) << by_in_ref(t) << "\n";
+    u := x&;
+    through(u&);
+    std::cout << u* << "\n";
+    returned(x)* = 3;
+    std::cout << x << "\n";
+
+    d1: D1 = ();
+    d2: D2 = ();
+    b: B = ();
+    std::cout << describe(d1&) << describe(d2&) << describe(b&) << "\n";
+    std::cout << first_x(d1&) << first_x(d2&) << "\n";
+    va: std::variant<*int, int> = p;
+    std::cout << inspect va -> int { is *int = 10; is int = 20; is _ = 0; } << "\n";
+    std::cout << (va as *int)* << "\n";
+
+    static_assert(read(k&) == 5);
+    static_assert(middle() == 4);
+    arr: std::array<int, read(kp)> = ();
+    std::cout << arr.size() << "\n";
+}

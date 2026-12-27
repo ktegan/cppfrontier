@@ -1,0 +1,16 @@
+// cppfrontier: prints `xxx xxx`. `set_name(3u, 'x')` makes a string of three `x`
+//   whether or not the union holds a name.
+// upstream: assigns `std::string{3u, 'x'}` to a name that it holds, a list of characters.
+// upstream-cpp1-error: narrowing conversion of
+#include <iostream>
+#include <string>
+
+U: @union type = { name: std::string; n: int; }
+
+main: () = {
+    u: U = ();
+    u.set_name(3u, 'x');
+    std::cout << u.name() << " ";
+    u.set_name(3u, 'x');
+    std::cout << u.name() << "\n";
+}

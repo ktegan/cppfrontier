@@ -1,0 +1,6 @@
+// expect-error: 4:5 [assign-to-const]
+main: () = {
+    x: const int = 1;
+    x = 2;
+    std::cout << x;
+}

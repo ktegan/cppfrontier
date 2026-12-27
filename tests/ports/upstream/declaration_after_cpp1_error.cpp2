@@ -1,0 +1,7 @@
+// cppfrontier: rejects a Cpp2 declaration after a Cpp1 one on its line.
+// upstream: copies the line as Cpp1.
+// expect-error: a Cpp2 declaration begins a line of its own
+// upstream-cpp1-error: does not name a type
+#include <iostream>
+int b = 2; g: () -> int = 2;
+main: () = { std::cout << g() << b << "\n"; }

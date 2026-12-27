@@ -1,0 +1,20 @@
+// Source: expressions.md "is": a type subject `T is X` in a type, as in
+// `std::bool_constant<T is int>`, tests the type as it does elsewhere, and a
+// constant subject there tests its value; `void is void` is true. Upstream
+// emits `cpp2::impl::is<int>(T)`, which does not compile, and its test of
+// `void` has no value to test.
+same_int: <T> () -> std::bool_constant<T is int> = ();
+holds: <T> () -> bool = {
+    b: std::bool_constant<T is std::vector> = ();
+    return b.value;
+}
+constant: <N: int> () -> bool = {
+    b: std::bool_constant<N is int> = ();
+    return b.value;
+}
+is_void: <T> () -> bool = T is void;
+main: () = {
+    std::cout << same_int<int>().value << same_int<long>().value
+              << holds<std::vector<int>>() << holds<int>() << constant<3>() << " "
+              << is_void<void>() << is_void<int>() << "\n";
+}

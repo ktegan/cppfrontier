@@ -1,0 +1,11 @@
+// cppfrontier: prints `abc`. An `in` parameter of type `cpp1_rvalue_ref<T>` is a `T&&`.
+// upstream: emits `in<T&&>`, which is `T&` and binds no temporary.
+// upstream-cpp1-error: cannot bind non-const lvalue reference
+#include <iostream>
+#include <string>
+
+f: (s: cpp2::cpp1_rvalue_ref<std::string>) = { std::cout << s << "\n"; }
+
+main: () = {
+    f(std::string("abc"));
+}

@@ -1,0 +1,19 @@
+// cppfrontier: rejects arithmetic on a pointer data member, as on a local.
+// upstream: prints 2. It checks only locals and parameters.
+// errors-from: clang
+// expect-error: [ - pointer arithmetic is illegal
+// upstream-output: 2
+#include <array>
+#include <iostream>
+
+X: type = {
+    p: *int;
+    operator=: (out this, q: *int) = { p = q; }
+    next: (this) -> int = p[1];
+}
+
+main: () = {
+    a: std::array<int, 2> = (1, 2);
+    x: X = (a[0]&);
+    std::cout << x.next() << "\n";
+}

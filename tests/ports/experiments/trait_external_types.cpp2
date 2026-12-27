@@ -1,0 +1,39 @@
+// Experiment trait: an @impl<Trait, Type> takes any Cpp2 type, such as a
+// pointer or a template with nested arguments, and has the functions of the
+// trait that Type does not have as members.
+// flags: -experiment=trait
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+Show: @trait type = {
+    show: (this) -> std::string;
+    tag: (this) -> int;
+}
+
+Show_ptr: @impl<Show, *int> type = {
+    show: (p: *int) -> std::string = "ptr " + std::to_string(p*);
+    tag: (p: *int) -> int = 1;
+}
+
+Show_map: @impl<Show, std::map<int, std::vector<int>>> type = {
+    show: (m: std::map<int, std::vector<int>>) -> std::string = "map " + std::to_string(m.size());
+    tag: (m: std::map<int, std::vector<int>>) -> int = 2;
+}
+
+Point: @value type = {
+    show: (this) -> std::string = "point";
+}
+
+Show_point: @impl<Show, Point> type = {
+    tag: (p: Point) -> int = 3;
+}
+
+main: () = {
+    i := 5;
+    m: std::map<int, std::vector<int>> = ();
+    m[1] = ();
+    items: std::vector<dyn_Show> = (i&, m, Point());
+    for items do (s) { std::cout << s.show() << " " << s.tag() << "\n"; }
+}

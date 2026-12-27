@@ -1,0 +1,15 @@
+// Source: types.md "operator=": an assignment sets every base, so one that
+// would assign a base without an assignment, as a `@polymorphic_base`,
+// leaves it with `Base = _;`.
+// expect-error: (12,5): error: the base 'Base' has no assignment, so the 'operator=: (inout this, that)' cannot assign it - leave it as it is with 'Base = _;'
+Base: @polymorphic_base type = {
+    public n: int = 1;
+}
+D: type = {
+    this: Base = ();
+    public m: int = 3;
+    operator=: (out this) = { }
+    operator=: (inout this, that) = { m = that.m; }
+    operator=: (inout this, move that) = { Base = _; m = that.m; }
+}
+main: () = { }

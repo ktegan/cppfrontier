@@ -1,0 +1,28 @@
+// Experiment trait: templates that implement a trait in its namespace or in that of
+// the type, also for a template with a parameter pack and through `dyn_`.
+// flags: -experiment=trait
+geo: namespace = {
+    Show: @trait type = { show: (this) -> std::string; }
+    Conv: @trait <T> type = { conv: (this) -> T; }
+    Show_opt: @impl<Show, std::optional<T>> <T: Show> type = {
+        show: (x: std::optional<T>) -> std::string = { if x { return "some " + x*.show(); } return "none"; }
+    }
+    Show_int: @impl<Show, int> type = { show: (x: int) -> std::string = "(x)$"; }
+    Conv_all: @impl<Conv<std::vector<T>>, T> <T: Show> type = { conv: (x: T) -> std::vector<T> = :std::vector<T> = (x, x); }
+}
+app: namespace = {
+    using geo::Show;
+    using geo::Conv;
+    Box: @struct <T> type = { t: T; }
+    Show_box: @impl<Show, Box<T>> <T: Show> type = { show: (b: Box<T>) -> std::string = "Box " + b.t.show(); }
+    Fn: @impl<Show, Pair<F...>> <F...> type = { show: (_: Pair<F...>) -> std::string = "P(sizeof...(F))$"; }
+    Pair: @struct <F...> type = { n: int = 1; }
+    run: () = {
+        b: Box<std::optional<int>> = (:std::optional<int> = 4);
+        p: Pair<int, char> = ();
+        std::cout << b.show() << " " << p.show() << " " << b.conv().ssize() << "\n";
+        d: std::unique_ptr<geo::dyn_Show> = std::make_unique<geo::dyn_Show>(b);
+        std::cout << d*.show() << "\n";
+    }
+}
+main: () = app::run();

@@ -1,0 +1,30 @@
+// Source: written for cppfrontier. Exercises: range bounds of different
+// integer types, where the range's type is their common type, also when the
+// last's type is narrower (`start ..< 5` for an `i64 start`, `0 ..< n` for a
+// `u8 n`). Upstream: a last whose type is not the common type does not
+// compile, since cpp2util's range constructor template delegates to itself.
+
+sum_below: (n: u8) -> i64 = {
+    total: i64 = 0;
+    for 0 ..< n do (i) total += i;
+    return total;
+}
+
+main: () = {
+    start: i64 = 2;
+    for start ..< 5 do (i) std::cout << i << " ";
+    std::cout << "\n";
+
+    small: i16 = 3;
+    for start ..= small do (i) std::cout << i << " ";
+    std::cout << "\n";
+
+    std::cout << sum_below(5) << "\n";
+
+    r := 1 ..< (4 as u8);
+    std::cout << std::is_same_v<decltype(r.front()), int> << " " << r.size() << "\n";
+
+    n: u16 = 3;
+    for n ..= 5 do (i) std::cout << i << " ";
+    std::cout << "\n";
+}

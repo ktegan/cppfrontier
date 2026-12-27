@@ -1,0 +1,13 @@
+// cppfrontier: reports to the program's own group, which hides the predefined one
+//   of that name.
+// upstream: reports to `cpp2::testing`.
+// upstream-output: cpp2: x
+#include <iostream>
+
+testing: cpp2::contract_group = ();
+
+main: () = {
+    testing.set_handler(:(copy msg: *const char, copy _: std::source_location) = { std::cout << "mine: " << msg << "\n"; });
+    cpp2::testing.set_handler(:(copy msg: *const char, copy _: std::source_location) = { std::cout << "cpp2: " << msg << "\n"; });
+    assert<testing>(false, "x");
+}

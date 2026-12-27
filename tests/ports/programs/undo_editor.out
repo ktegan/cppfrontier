@@ -1,0 +1,15 @@
+typed: "Hello, world|" [insert ] redo 0
+erased comma: "Hello| world" [insert erase ] redo 0
+undo: "Hello,| world" [insert ] redo 1
+undo: "|" [] redo 2
+redo: "Hello, world|" [insert ] redo 1
+  rejected erase: erase past the end
+bad erase: "Hello, world|" [insert ] redo 1
+macro: ">> Hello| world" [insert macro ] redo 0
+undo macro: "|Hello, world" [insert ] redo 1
+cloned macro: ">> Hello| world" [insert macro ] redo 0
+append: ">> Hello world!|" [insert macro insert ] redo 0
+undo all (3): "|" [] redo 3
+redo all: ">> Hello world!|" [insert macro insert ] redo 0
+snapshot "|>> Hello world!" original ">> Hello world!|"
+macro parts 2

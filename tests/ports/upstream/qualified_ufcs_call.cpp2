@@ -1,0 +1,13 @@
+// cppfrontier: a call qualified with a namespace is the function call
+//   `std::ranges::sort(v)`.
+// upstream: tests for a member of that name first, and g++ rejects the test.
+// upstream-cpp1-error: is not a class member
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+main: () = {
+    v: std::vector<int> = (2, 1);
+    v.std::ranges::sort();
+    std::cout << v[0] << "\n";
+}

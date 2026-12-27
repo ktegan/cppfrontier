@@ -1,0 +1,29 @@
+// Source: types.md virtual functions and functions.md parameter passing. A
+// parameter of a marked dependent type, `type T::value_type`, in a member of
+// a class template `<T>` is passed as any `in` or `forward` parameter of a
+// class template parameter's type is: `in` as `cpp2::impl::in<...>`, so an
+// override that names the type, `x: int`, overrides it, and `forward` as a
+// constrained `auto&&`, which also binds an lvalue. Only a type that names the
+// function's own template parameters, as `type U::value_type` in `get`, is
+// `T const&`. Upstream does not take `type` in a parameter's type.
+Hint: type = { value_type: type == int; }
+Text: type = { value_type: type == std::string; }
+B: @polymorphic_base <T> type = {
+    f: (virtual this, x: type T::value_type) -> int = 0;
+}
+D: type = {
+    this: B<Hint> = ();
+    f: (override this, x: int) -> int = x + 1;
+}
+C: <T> type = {
+    put: (this, forward x: type T::value_type) -> std::string = x;
+    get: <U> (this, x: type U::value_type) -> std::string = x;
+}
+main: () = {
+    d: D = ();
+    b: *B<Hint> = d&;
+    std::cout << b*.f(4) << "\n";
+    c: C<Text> = ();
+    s: std::string = "lvalue";
+    std::cout << c.put(s) << " " << c.put("rvalue") << " " << c.get<Text>("get") << " " << s << "\n";
+}

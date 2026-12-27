@@ -1,0 +1,8 @@
+// cppfrontier: prints 3. The default constructor that `@value` generates is not
+//   `explicit`.
+// upstream: marks it `explicit`, so `{}` cannot initialize the elements.
+// upstream-cpp1-error: would use explicit constructor
+#include <iostream>
+S: @value type = { public x: int = 3; }
+S arr[2] = {};
+main: () = { std::cout << arr[1].x << "\n"; }

@@ -1,0 +1,10 @@
+// The second translation unit of contract_header_link.cpp2, which includes
+// the same header and reports to the same contract group.
+#include "contract_header_link.h2"
+
+other_unit: () -> int = {
+    m: meter = -2;
+    m = 3;
+    m.add(200);
+    return halve(7) + bounded(12) + m.n;
+}

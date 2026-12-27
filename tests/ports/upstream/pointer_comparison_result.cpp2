@@ -1,0 +1,12 @@
+// cppfrontier: prints 2. The result of comparing two pointers is a `bool`.
+// upstream: takes `same` as a pointer.
+// upstream-error: pointer arithmetic is illegal
+#include <iostream>
+
+main: () = {
+    x := 1;
+    p := x&;
+    q := x&;
+    same := p == q;
+    std::cout << same + 1 << "\n";
+}

@@ -1,0 +1,6 @@
+// cppfrontier: rejects the declaration of a qualified name.
+// upstream: copies the line as Cpp1.
+// expect-error: a declaration declares an unqualified name, not 'a::f'
+// upstream-cpp1-error: does not name a type
+a::f: () -> int = 6;
+main: () = { }

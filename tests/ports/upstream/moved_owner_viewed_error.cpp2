@@ -1,0 +1,16 @@
+// cppfrontier: rejects the use of `v`, which refers into `s`, after `sink(move s)`.
+// upstream: moves `s`, whose characters the parameter `t` destroys, and `v` reads them.
+// errors-from: clang
+// expect-error: v refers into s, which 'move s' on line 14 moves from
+// upstream-failure: heap-use-after-free
+#include <iostream>
+#include <string>
+#include <string_view>
+sink: (move s: std::string) = { t: std::string = move s; _ = t; }
+main: () = {
+    s: std::string = "a string that is on the heap";
+    v: std::string_view = s;
+    // `v` still refers to the characters of `s`.
+    sink(move s);
+    std::cout << v << "\n";
+}

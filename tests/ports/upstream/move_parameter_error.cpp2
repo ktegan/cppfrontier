@@ -1,0 +1,12 @@
+// cppfrontier: rejects passing `s` to a `move` parameter without `move`.
+// upstream: prints 1. The last mention of `s` moves it.
+// errors-from: clang
+// expect-error: argument 1 of 'sink' is passed to a 'move' parameter - write 'move' before it
+// upstream-output: 1
+#include <iostream>
+#include <string>
+sink: (move s: std::string) -> std::size_t = s.size();
+main: () = {
+    s: std::string = "a";
+    std::cout << sink(s) << "\n";
+}

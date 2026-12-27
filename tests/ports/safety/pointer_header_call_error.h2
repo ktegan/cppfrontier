@@ -1,0 +1,2 @@
+// The function of the pointer_header_call_error port.
+first: (inout v: std::vector<int>) -> *int = v.data();

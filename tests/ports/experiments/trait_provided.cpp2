@@ -1,0 +1,55 @@
+// Experiment trait: a trait may provide functions, which each implementing type
+// gets unless it declares its own. A provided body names what is in scope at
+// the trait, and calls the implementing type's functions by plain name or
+// through `this`, also for a type template and a type like `int`.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+#include <vector>
+geo: namespace = {
+    Point: @struct type = { x: int = 0; }
+    helper: (s: std::string) -> std::string = "<" + s + ">";
+    show_area: <T: Shape> (x: T) -> std::string = "area " + std::to_string(x.area());
+    Shape: @trait type = {
+        area: (this) -> int;
+        name: (this) -> std::string;
+        origin: (this) -> Point = Point();
+        describe: (this, prefix: std::string) -> std::string = {
+            a := area();
+            return prefix + helper(name()) + " (a)$ " + show_area(this) + " (this.area())$";
+        }
+        twice: (this) -> std::string = this.describe("1") + describe("2");
+    }
+}
+helper: (s: std::string) -> std::string = "WRONG";
+Circle: @basic_value @impl<geo::Shape> type = {
+    public r: int = 1;
+    area: (this) -> int = 3 * r * r;
+    name: (this) -> std::string = "circle";
+}
+Square: @basic_value @impl<geo::Shape> type = {
+    public r: int = 2;
+    area: (this) -> int = r * r;
+    name: (this) -> std::string = "square";
+    describe: (this, prefix: std::string) -> std::string = prefix + "own";
+}
+Box: @basic_value @impl<geo::Shape> <T> type = {
+    public v: T = ();
+    area: (this) -> int = 7;
+    name: (this) -> std::string = "box";
+}
+geo: namespace = {
+    Int: @impl<Shape, int> type = {
+        area: (x: int) -> int = x;
+        name: (x: int) -> std::string = "int";
+    }
+}
+report: <T: geo::Shape> (x: T) = { std::cout << x.describe("r:") << " | " << x.twice() << "\n"; }
+main: () = {
+    c: Circle = ();
+    std::cout << c.describe("c:") << " " << c.origin().x << "\n";
+    report(c); report(Square()); report(Box<int>());
+    all: std::vector<geo::dyn_Shape> = (c, Square(), Box<double>(), 5);
+    for all do (s) report(s);
+    static_assert(!geo::Shape<double>);
+}

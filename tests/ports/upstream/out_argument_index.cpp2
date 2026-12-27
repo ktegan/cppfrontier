@@ -1,0 +1,13 @@
+// cppfrontier: prints 7. The right side of an assignment is evaluated before its
+//   target, so `init(out i)` initializes `i` for `v[i]`.
+// upstream: follows the order of the text, and rejects the read of `i`.
+// upstream-error: local variable i is used before it was initialized
+#include <iostream>
+#include <vector>
+init: (out n: int) -> int = { n = 1; return 7; }
+main: () = {
+    v: std::vector<int> = (0, 0);
+    i: int;
+    v[i] = init(out i);
+    std::cout << v[1] << "\n";
+}

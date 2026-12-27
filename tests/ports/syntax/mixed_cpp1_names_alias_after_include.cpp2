@@ -1,0 +1,8 @@
+// Source: LANGUAGE.md "Cpp1 lines naming later Cpp2": a Cpp1 line that
+// names a later type alias follows it, also when the alias follows an
+// `#include` after the first code line for what it names.
+main: () = std::cout << make_v().size() << "\n";
+#include <iostream>
+#include <vector>
+inline V make_v() { return V{1, 2, 3}; }
+V: type == std::vector<int>;

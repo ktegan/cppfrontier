@@ -1,0 +1,28 @@
+// Evaluation and name collection for the shared expression tree.
+#include "calc_split.h2"
+
+calc: namespace = {
+    eval: (e: expr, vars: env) -> double = {
+        if e.op == ' ' {
+            if e.name.empty() { return e.num; }
+            found := vars.find(e.name);
+            if found == vars.end() { return 0.0; }
+            return found*.second;
+        }
+        a := eval(e.lhs*, vars);
+        b := eval(e.rhs*, vars);
+        if e.op == '+' { return a + b; }
+        if e.op == '-' { return a - b; }
+        if e.op == '*' { return a * b; }
+        return a / b;
+    }
+
+    names: (e: expr, inout out: std::vector<std::string_view>) = {
+        if e.op == ' ' {
+            if !e.name.empty() { out.push_back(e.name); }
+            return;
+        }
+        names(e.lhs*, out);
+        names(e.rhs*, out);
+    }
+}

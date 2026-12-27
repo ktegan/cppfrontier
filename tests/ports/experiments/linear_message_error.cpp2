@@ -1,0 +1,22 @@
+// Experiment linear (docs/EXPERIMENTS.md): the message of `@linear<"message">`
+// ends the error of a value that is abandoned: one that some path does not
+// consume, or that is assigned over before it is consumed.
+// flags: -experiment=linear
+// errors-from: clang
+// expect-error: Conn a is not consumed on every path - call close() instead
+// expect-error: Conn b is assigned before it is consumed - call close() instead
+
+Conn: @linear<"call close() instead"> type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    close: (move this) = { }
+}
+
+main: (args) -> int = {
+    a := Conn(1);
+    if args.ssize() > 1 { a.close(); }
+    b := Conn(2);
+    b = Conn(3);
+    b.close();
+    return 0;
+}

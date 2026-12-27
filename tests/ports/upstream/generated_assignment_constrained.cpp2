@@ -1,0 +1,20 @@
+// cppfrontier: prints 2.5. The assignment generated from the constrained
+//   `operator=` deduces its `T` and is the better match for a `double`.
+// upstream: prints 2. Its generated assignment takes a `cpp2::impl::in<T>`, which
+//   is never deduced, so 2.5 converts to `int` for the other one.
+// upstream-output: 2
+#include <concepts>
+#include <iostream>
+
+number: type = {
+    public v: double = 0;
+    operator=: (out this) = { }
+    operator=: <T: std::floating_point> (out this, x: T) = { v = x; }
+    operator=: (inout this, x: int) = { v = x; }
+}
+
+main: () = {
+    n: number = ();
+    n = 2.5;
+    std::cout << n.v << "\n";
+}

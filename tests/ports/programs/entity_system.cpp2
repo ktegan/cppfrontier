@@ -1,0 +1,190 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a sparse-set entity component system:
+// registry<Components...> over a pack of component types, std::apply over a
+// tuple of pools with an inout pack parameter, fold expressions, a variadic
+// each<First, Rest...> query taking a forward callable, and entity
+// destruction. Upstream: same output.
+#include <iostream>
+#include <vector>
+#include <tuple>
+#include <optional>
+#include <string>
+#include <type_traits>
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+entity: type == u32;
+
+position: @struct type = { x: double = 0; y: double = 0; }
+velocity: @struct type = { dx: double = 0; dy: double = 0; }
+health: @struct type = { hp: int = 100; }
+tag: @struct type = { name: std::string = (); }
+
+// Sparse set storage: dense components plus an entity -> index map.
+storage: <T: type> type = {
+    public dense: std::vector<T> = ();
+    public owners: std::vector<entity> = ();
+    sparse: std::vector<int> = ();
+
+    has: (this, e: entity) -> bool = e < sparse.size() && sparse[e] >= 0;
+
+    insert: (inout this, e: entity, value: T) -> forward T = {
+        if e >= sparse.size() { sparse.resize(e + 1, -1); }
+        if has(e) {
+            dense[sparse[e]] = value;
+            return dense[sparse[e]];
+        }
+        sparse[e] = unchecked_narrow<int>(dense.ssize());
+        dense.push_back(value);
+        owners.push_back(e);
+        return dense.back();
+    }
+
+    get: (inout this, e: entity) -> *T = {
+        if !has(e) { return nullptr; }
+        return dense[sparse[e]]&;
+    }
+
+    remove: (inout this, e: entity) = {
+        if !has(e) { return; }
+        idx := sparse[e];
+        last := dense.ssize() - 1;
+        if idx != last {
+            dense[idx] = (move dense[last]);
+            owners[idx] = owners[last];
+            sparse[owners[idx]] = idx;
+        }
+        dense.pop_back();
+        owners.pop_back();
+        sparse[e] = -1;
+    }
+
+    size: (this) -> std::size_t = dense.size();
+}
+
+registry: <Components...: type> type = {
+    pools: std::tuple<storage<Components>...> = ();
+    next_id: entity = 0;
+    public alive: std::vector<bool> = ();
+
+    create: (inout this) -> entity = {
+        e := next_id;
+        next_id++;
+        alive.push_back(true);
+        return e;
+    }
+
+    pool: <T: type> (inout this) -> forward storage<T> = std::get<storage<T>>(pools);
+
+    emplace: <T: type> (inout this, e: entity, value: T) -> forward T = pool<T>().insert(e, value);
+    put: <T: type> (inout this, e: entity, value: T) = { _ = emplace<T>(e, value); }
+
+    // Add several components at once.
+    assign: <Ts...: type> (inout this, e: entity, values...: Ts) = {
+        (put<Ts>(e, values), ...);
+    }
+
+    destroy: (inout this, e: entity) = {
+        alive[e] = false;
+        std::apply(:(inout pools_...: _) = { (pools_.remove(e$), ...); }, pools);
+    }
+
+    has_all: <Ts...: type> (inout this, e: entity) -> bool = (pool<Ts>().has(e) && ...);
+
+    // Call f(e, components&...) for every entity with all Ts, driving the
+    // iteration from the first component's pool.
+    each: <First: type, Rest...: type> (inout this, forward f) = {
+        owners := pool<First>().owners;
+        for owners do (e) {
+            if has_all<First, Rest...>(e) {
+                f(e, pool<First>().get(e)*, pool<Rest>().get(e)*...);
+            }
+        }
+    }
+
+    count: <T: type> (inout this) -> std::size_t = pool<T>().size();
+
+    component_count: (this) -> std::size_t = sizeof...(Components);
+}
+
+world: type == registry<position, velocity, health, tag>;
+
+physics_step: (inout w: world, dt: double) = {
+    w.each<position, velocity>(:(e: entity, inout p: position, v: velocity) = {
+        _ = e;
+        p.x += v.dx * dt$;
+        p.y += v.dy * dt$;
+    });
+}
+
+damage_outside: (inout w: world, radius: double) -> std::vector<entity> = {
+    dead: std::vector<entity> = ();
+    w.each<position, health>(:(e: entity, p: position, inout h: health) = {
+        if std::hypot(p.x, p.y) > radius$ {
+            h.hp -= 40;
+            if h.hp <= 0 { dead&$*.push_back(e); }
+        }
+    });
+    for dead do (e) { w.destroy(e); }
+    return dead;
+}
+
+name_of: (inout w: world, e: entity) -> std::string = {
+    t := w.pool<tag>().get(e);
+    if t == nullptr { return "#(e)$"; }
+    return t*.name;
+}
+
+report: (inout w: world) = {
+    w.each<tag, position>(:(e: entity, t: tag, p: position) = {
+        hp_text: std::string = "-";
+        h := w&$*.pool<health>().get(e);
+        if h != nullptr { hp_text = std::to_string(h*.hp); }
+        std::cout << std::format("  {:<6} ({:6.2f},{:6.2f}) hp {}\n", t.name, p.x, p.y, hp_text);
+    });
+}
+
+main: () -> int = {
+    w: world = ();
+    std::cout << "component kinds: (w.component_count())$\n";
+
+    ship := w.create();
+    w.assign(ship, :tag = ("ship"), :position = (0.0, 0.0), :velocity = (1.0, 0.5), :health = ());
+    rock := w.create();
+    w.assign(rock, :tag = ("rock"), :position = (3.0, 4.0));
+    probe := w.create();
+    w.assign(probe, :tag = ("probe"), :position = (1.0, 1.0), :velocity = (2.0, 2.0), :health = (50));
+    dust := w.create();
+    w.assign(dust, :position = (-1.0, 0.0), :velocity = (-0.5, 0.0));
+    _ = w.emplace(rock, :health = (500));
+
+    std::cout << "positions (w.count<position>())$ velocities (w.count<velocity>())$ tags (w.count<tag>())$\n";
+    std::cout << "ship has pos+vel: (w.has_all<position, velocity>(ship))$, rock: (w.has_all<position, velocity>(rock))$\n";
+
+    for 1 ..= 3 do (step) {
+        physics_step(w, 1.0);
+        dead := damage_outside(w, 5.0);
+        std::cout << "step (step)$:";
+        for dead do (e) { std::cout << " lost (e)$"; }
+        std::cout << "\n";
+        report(w);
+    }
+
+    // replace a component and remove one from the middle of a pool
+    _ = w.emplace(ship, :velocity = (0.0, -1.0));
+    w.pool<velocity>().remove(dust);
+    physics_step(w, 2.0);
+    report(w);
+
+    alive_names: std::vector<std::string> = ();
+    for 0 ..< w.alive.size() do (i) {
+        e := unchecked_narrow<entity>(i);
+        if w.alive[i] { alive_names.push_back(name_of(w, e)); }
+    }
+    std::cout << "alive:";
+    for alive_names do (n) { std::cout << " " << n; }
+    std::cout << "\n";
+    std::cout << "dust has position: (w.has_all<position>(dust))$ velocity: (w.has_all<velocity>(dust))$\n";
+    return 0;
+}

@@ -1,0 +1,12 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and declarations.md: Cpp2
+// declarations may be in any order. A type whose data member names a macro
+// that only a later `#define` defines follows that line, as does the
+// definition of an enumerator whose value names one.
+// Upstream: emits the types before the `#define`s, where `WIDTH` is not
+// declared.
+#include <iostream>
+color: @enum<int> type = { green; red := FIRST; }
+box: type = { public w: int = WIDTH; }
+#define FIRST 3
+#define WIDTH 4
+main: () = { std::cout << color::red.get_raw_value() << " " << box().w << "\n"; }

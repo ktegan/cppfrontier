@@ -1,0 +1,14 @@
+// cppfrontier: `out x: _` is `cpp2::impl::out<T> x`, so `set<int>` gives `x` the
+//   type `int`.
+// upstream: emits `auto x`, for which `set<int>` takes an `int` in place of the
+//   caller's `cpp2::impl::out<int>`.
+// upstream-cpp1-error: cannot convert
+#include <iostream>
+
+set: (out x: _) = { x = 5; }
+
+main: () = {
+    r: int;
+    set<int>(out r);
+    std::cout << r << "\n";
+}

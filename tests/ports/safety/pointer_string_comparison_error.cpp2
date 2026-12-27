@@ -1,0 +1,31 @@
+// Source: LANGUAGE.md "Comparisons": a pointer compared with a string literal
+// compares addresses, in a comparison, an `is` test and an inspect pattern;
+// upstream compares the addresses. An interpolation is a std::string, and a
+// std::string compares text. The suggested view is of the literal's
+// character type. A string literal and a name deduced from one are
+// pointers too.
+// errors-from: clang
+// expect-error: (19,8): error: comparing the pointer 'p' with a string literal compares addresses - write 'std::string_view(p)' to compare the text with "abc"
+// expect-error: (20,21): error: comparing the pointer 'q' with a string literal compares addresses - write 'std::string_view(q)' to compare the text with "a" "bc"
+// expect-error: (21,9): error: comparing the pointer 'p'
+// expect-error: (22,17): error: comparing the pointer 'p'
+// expect-error: (27,9): error: comparing the pointer 'u' with a string literal compares addresses - write 'std::u8string_view(u)' to compare the text with u8"abc"
+// expect-error: (28,9): error: comparing the pointer '"abc"' with a string literal compares addresses - write 'std::string_view("abc")' to compare the text with "abc"
+// expect-error: (30,9): error: comparing the pointer 't'
+main: () = {
+    p: *const char = "abc";
+    q: const *const char = p;
+    s: std::string = "abc";
+    if p == "abc" { }
+    _ = "a" "bc" != q;
+    _ = p is "abc";
+    _ = inspect p -> int { is "abc" = 1; is _ = 0; };
+    _ = s == "abc";
+    _ = p == "(s)$";
+    _ = std::string_view(p) == "abc";
+    u: *const char8_t = u8"abc";
+    _ = u == u8"abc";
+    _ = "abc" == "abc";
+    t := "abc";
+    _ = t != "abc";
+}

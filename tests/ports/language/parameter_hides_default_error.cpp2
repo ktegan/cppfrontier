@@ -1,0 +1,42 @@
+// Source: types.md "Memberwise by default": a member that an `operator=`
+// does not set takes its default initializer, also in the assignment that
+// `(out this, ...)` generates, which evaluates the initializer in its body.
+// There a parameter would hide what the initializer names, so `y = k;` would
+// read the parameter `k` rather than the namespace's `k`; that is
+// diagnosed, also for a written assignment, a base and a constructor with a
+// precondition, and for a template parameter. Upstream assigns the parameter.
+// expect-error: parameter_hides_default_error.cpp2(15,5): error: the default initializer of 'y' names 'k', which a parameter of the operator= at 17:5 that sets it from this initializer hides - rename the parameter
+// expect-error: parameter_hides_default_error.cpp2(21,5): error: the default initializer of 'w' names 'h', which a parameter of the operator= at 23:5
+// expect-error: parameter_hides_default_error.cpp2(30,5): error: the default initializer of 'B' names 'k', which a parameter of the operator= at 31:5
+// expect-error: parameter_hides_default_error.cpp2(34,5): error: the default initializer of 'n' names 'k', which a parameter of the operator= at 35:5
+// expect-error: parameter_hides_default_error.cpp2(39,5): error: the default initializer of 'm' names 'U', which a parameter of the operator= at 40:5
+k: int = 5;
+S: type = {
+    public y: int = k;
+    public z: int = 0;
+    operator=: (out this, k: int) = { z = k; }
+}
+W: type = {
+    public h: int = 1;
+    public w: int = h * 2;
+    operator=: (out this) = { }
+    operator=: (inout this, h: int) = { this.h = h; }
+}
+B: type = {
+    public v: int = 0;
+    operator=: (out this, x: int) = { v = x; }
+}
+D: type = {
+    this: B = (k);
+    operator=: (out this, k: int) = { _ = k; }
+}
+P: type = {
+    public n: int = k;
+    operator=: (out this, k: int) pre(k > 0) = { }
+}
+U: type = { }
+Q: type = {
+    public m: int = sizeof(U);
+    operator=: <U> (out this, x: U) = { _ = x; }
+}
+main: () = { }

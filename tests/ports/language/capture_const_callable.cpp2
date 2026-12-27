@@ -1,0 +1,28 @@
+// docs/LANGUAGE.md "Functions and parameters": a capture is a read-only copy. One
+// returned as its own type is copied, and a captured `std::function`, function
+// pointer or function expression can be called, also through several levels.
+call: (f) -> std::string = f();
+call_int: (f) -> int = f();
+twice: (x: int) -> int = x * 2;
+main: () = {
+    s: std::string = "abc";
+    copy := :() -> std::string = s$;
+    std::cout << call(copy) << call(copy) << "\n";
+    block := :() -> std::string = { return s$; };
+    std::cout << call(block) << "\n";
+    cb: std::function<int(int)> = :(x: int) -> int = x + 1;
+    by_function := :() -> int = cb$(1);
+    std::cout << call_int(by_function) << "\n";
+    fp: *(x: int) -> int = twice&;
+    by_pointer := :() -> int = fp$(4);
+    std::cout << call_int(by_pointer) << "\n";
+    triple := :(x: int) -> int = x * 3;
+    by_lambda := :() -> int = triple$(2);
+    std::cout << call_int(by_lambda) << "\n";
+    n := 0;
+    counter := :() -> int = { n&$*++; return n&$*; };
+    by_counter := :() -> int = counter$();
+    outer := :() -> int = by_counter$() + 10;
+    first := outer();
+    std::cout << first << " " << call_int(outer) << " " << n << "\n";
+}

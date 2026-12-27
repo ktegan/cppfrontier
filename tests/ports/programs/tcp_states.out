@@ -1,0 +1,18 @@
+  client: open_active -> SYN-SENT(seq 1000)
+  client: recv_syn_ack -> ESTABLISHED(sent 0)
+  client: send_data -> ESTABLISHED(sent 512)
+  client: send_data -> ESTABLISHED(sent 1536)
+  client: recv_syn ignored in ESTABLISHED(sent 1536)
+  client: close -> FIN-WAIT-1
+  client: recv_ack -> FIN-WAIT-2
+  client: recv_fin -> TIME-WAIT
+  client: -> CLOSED
+client ends CLOSED
+  server: open_passive -> LISTEN(:8080)
+  server: recv_syn -> SYN-RCVD(seq 5000)
+  server: recv_ack -> ESTABLISHED(sent 0)
+  server: recv_fin -> CLOSE-WAIT
+  server: close -> LAST-ACK
+  server: -> CLOSED
+  server: send_data ignored in CLOSED
+server ends CLOSED

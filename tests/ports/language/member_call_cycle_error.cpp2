@@ -1,0 +1,14 @@
+// Source: functions.md: an expression body deduces the result type, which a
+// call needs defined. `B().g(n)` calls the member `g` of `B`, and `x.g()` on
+// an `X`, which has no member `g`, calls `g: (x: X)`: each pair needs the
+// other defined first, a cycle no order meets.
+// Upstream: emits them in source order, which the Cpp1 compiler rejects.
+// expect-error: no declaration order: 'A::f' (line 9) needs 'B::g' (line 10) defined, which needs 'A::f' (line 9) defined
+// expect-error: no declaration order: 'f' (line 12) needs 'g' (line 13) defined, which needs 'f' (line 12) defined
+#include <iostream>
+A: type = { f: (this, n: int) -> _ = B().g(n); }
+B: type = { g: (this, n: int) -> _ = A().f(n); }
+X: @struct type = { v: int = 1; }
+f: (x: X) -> _ = x.g();
+g: (x: X) -> _ = x.f();
+main: () = { std::cout << A().f(1) + f(X()) << "\n"; }

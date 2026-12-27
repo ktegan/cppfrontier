@@ -1,0 +1,9 @@
+// cppfrontier: rejects a Cpp1 template header that ends the line before a Cpp2
+//   declaration.
+// upstream: applies it to the forward declaration of `f`, and not to its definition.
+// expect-error: a Cpp1 template header or requires-clause ends this line
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+template <typename T>
+f: (x: T) -> T = x;
+main: () = { std::cout << f(1) << "\n"; }

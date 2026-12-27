@@ -1,0 +1,11 @@
+// cppfrontier: rejects a passing marker followed by a parenthesis, since a
+//   marker is followed by a name.
+// upstream: emits a call of a function `out`, which is not declared.
+// expect-error: a passing marker is followed by a name: write 'out y'
+// upstream-cpp1-error: was not declared in this scope
+f: (out x: int) = { x = 1; }
+
+main: () = {
+    y: int = 0;
+    f(out (y));
+}

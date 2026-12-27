@@ -1,0 +1,9 @@
+// cppfrontier: prints 4. A declaration that names a macro is ordered as if it named
+//   the words of the macro's definition.
+// upstream: emits the constants in source order.
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+#define TWICE_K (k * 2)
+n: int == TWICE_K;
+k: int == 2;
+main: () = { std::cout << n << "\n"; }

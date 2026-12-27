@@ -1,0 +1,49 @@
+// Source: perlre, "/x and /xx" and "(?adlupimnsx-imnsx:pattern)", and
+// perlrebackslash, "Octal escapes" and "Hexadecimal escapes": a group's
+// modifiers apply from its first character, so with `x` set inside a group
+// the whitespace at its start is skipped and with `x` cleared it is matched,
+// and blanks may surround the digits of `\x{...}` and `\o{...}`. With `i`, a
+// letter after an escape such as `\n` matches either case. A range after a
+// comment that follows no element is literal text. Each line was
+// checked against perl 5.40. Upstream cppfront reads the first character of
+// such a group with the modifiers outside it, rejects the blanks, matches
+// the letter after `\n` in its case only, and repeats such a comment.
+#include <iostream>
+
+show: (name: std::string, r) = {
+    std::cout << name << ":";
+    if !r.matched {
+        std::cout << " no\n";
+        return;
+    }
+    std::cout << " " << r.group_start(0) << "-" << r.group_end(0) << "\n";
+}
+
+m: @regex type = {
+    regex_set := R"((?x: a b ) c)";
+    regex_caret := R"((?^x: a b ))";
+    regex_cleared := R"(/(?-x: a)b/x)";
+    regex_reset := R"(/(?^: a)/x)";
+    regex_only_space := R"((?x:  )a)";
+    regex_inline := R"((?x: (?-x) a))";
+    regex_case := R"((?i: a))";
+    regex_hex := R"(\x{ 41 }\x{	42	})";
+    regex_octal := R"([\o{ 103 }-\x{ 45 }]+)";
+    regex_escape_case := R"(/\na\-b/i)";
+    regex_comment_range := "x|(?#c){2}";
+}
+
+main: () = {
+    v: m = ();
+    show("set", v.regex_set.search("ab c"));
+    show("caret", v.regex_caret.search("xab"));
+    show("cleared", v.regex_cleared.search("a ab"));
+    show("reset", v.regex_reset.search("a a"));
+    show("only space", v.regex_only_space.search(" a"));
+    show("inline", v.regex_inline.search("a a"));
+    show("case", v.regex_case.search("A A"));
+    show("hex", v.regex_hex.search("xAB"));
+    show("octal", v.regex_octal.search("ABCDEF"));
+    show("escape case", v.regex_escape_case.search("x\nA-B"));
+    show("comment range", v.regex_comment_range.search("a{2}"));
+}

@@ -1,0 +1,24 @@
+// Source: LANGUAGE.md "Types on the left of `is`" and "Concept queries": a
+// requires clause sees the template parameters and concepts in scope, so
+// `T is X` there is a compile-time query on the type, and `x is C` with a
+// concept declared here is `C<T>`, on functions, member function templates,
+// type templates, namespace members and function expressions. Upstream emits
+// `cpp2::impl::is<X>(T)`, which does not compile.
+Num: <T> concept = std::is_arithmetic_v<T>;
+Box: <T> type requires T is Num = {
+    v: T = ();
+    plus: <U> (this, u: U) -> T requires U is T = v + u;
+}
+kind: <T> (x: T) -> int requires (T is int) || (T is long) = 1;
+kind: <T> (x: T) -> int requires !(T is int) && !(T is long) = 2;
+numeric: <T> (x: T) -> bool requires x is Num = true;
+numeric: <T> (x: T) -> bool requires !(x is Num) = false;
+N: namespace = {
+    text: <T> (x: T) -> int requires T is std::string = 3;
+}
+main: () = {
+    b: Box<int> = ();
+    one := :<T> (x: T) -> int requires T is int = 4;
+    std::cout << b.plus(5) << kind(1) << kind(2L) << kind(1.5) << numeric(1) << numeric("a")
+              << N::text(std::string()) << one(0) << "\n";
+}

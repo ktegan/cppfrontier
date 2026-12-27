@@ -1,0 +1,6 @@
+1010
+text
+13
+14
+1
+violation: exceptions are disabled with -fno-exceptions - attempted to throw exception with type "std::bad_any_cast" and the message "'as' cast failed for 'std::any'"

@@ -1,0 +1,17 @@
+// Source: LANGUAGE.md "UFCS outside function bodies": the function object
+// `__cpp2_ufcs_len` that a member's default argument calls is defined after
+// `len`'s declaration, which follows the later `#include <string>`, so its
+// lambda finds `len` for a `std::string`.
+counter: type = {
+    base: int = 10;
+    operator=: (out this) = { }
+    plus: (this, n: int = greeting.len()) -> int = base + n;
+}
+main: () = {
+    c: counter = ();
+    std::cout << c.plus() << " " << c.plus(1) << "\n";
+}
+#include <iostream>
+#include <string>
+len: (s: std::string) -> int = unchecked_narrow<int>(s.ssize());
+greeting: std::string = "hello";

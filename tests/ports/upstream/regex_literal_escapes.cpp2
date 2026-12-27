@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. The literal's escapes are decoded first, so the pattern is
+//   `a\d`.
+// upstream: prints 0. It parses the literal's text, where `\\` matches a backslash.
+// upstream-output: 0
+#include <iostream>
+S: @regex type = { regex := "a\\d"; }
+main: () = { s: S = (); std::cout << s.regex.search("a5").matched << "\n"; }

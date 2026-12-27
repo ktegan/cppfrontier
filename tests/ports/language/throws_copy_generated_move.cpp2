@@ -1,0 +1,28 @@
+// Source: types.md "operator=": the move functions generated from a `throws`
+// copy function run its code, so they are not noexcept and may throw.
+X: type = {
+    public v: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) throws = {
+        v = that.v;
+        if v < 0 { throw(std::runtime_error("negative")); }
+    }
+}
+Y: type = {
+    public v: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { v = that.v; }
+}
+main: () = {
+    std::cout << std::is_nothrow_move_constructible_v<X> << std::is_nothrow_move_assignable_v<X>;
+    std::cout << std::is_nothrow_move_constructible_v<Y> << std::is_nothrow_move_assignable_v<Y> << "\n";
+    a: X = ();
+    a.v = -1;
+    try {
+        b: X = (move a);
+        std::cout << b.v << "\n";
+    }
+    catch (e: std::runtime_error) {
+        std::cout << "caught " << e.what() << "\n";
+    }
+}

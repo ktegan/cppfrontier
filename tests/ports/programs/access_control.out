@@ -1,0 +1,32 @@
+allow    ana (read) on doc#7
+allow    ana (write, share) on doc#7
+deny    ana (remove) on doc#7
+allow    ana (read) on pic#1
+deny    ana (write, share) on pic#1
+deny    ana (remove) on pic#1
+allow    ben (read) on doc#7
+allow    ben (write, share) on doc#7
+allow    ben (remove) on doc#7
+allow    ben (read) on pic#1
+allow    ben (write, share) on pic#1
+allow    ben (remove) on pic#1
+allow     cy (read) on doc#7
+allow     cy (write, share) on doc#7
+allow     cy (remove) on doc#7
+allow     cy (read) on pic#1
+allow     cy (write, share) on pic#1
+allow     cy (remove) on pic#1
+deny    dee (read) on doc#7
+deny    dee (write, share) on doc#7
+deny    dee (remove) on doc#7
+deny    dee (read) on pic#1
+deny    dee (write, share) on pic#1
+deny    dee (remove) on pic#1
+allowed 15, denied 9
+ana on doc#7: (read, write, share) = 11
+ben on doc#7: (read, write, remove, share) = 15
+cy on doc#7: (admin) = 16
+dee on doc#7: (none) = 0
+levels: guest=-1 owner=5
+hash differs: true, ordered: false
+parsed level owner is member: false

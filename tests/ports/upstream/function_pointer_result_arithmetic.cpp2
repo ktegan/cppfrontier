@@ -1,0 +1,14 @@
+// cppfrontier: prints 4. `p()` is what the function returns, so the `++` applies to
+//   an `int`.
+// upstream: takes it as arithmetic on the pointer `p`.
+// upstream-error: pointer arithmetic is illegal
+#include <iostream>
+
+n: int = 3;
+get: () -> forward int = n;
+
+main: () = {
+    p: *() -> forward int = get&;
+    p()++;
+    std::cout << n << "\n";
+}

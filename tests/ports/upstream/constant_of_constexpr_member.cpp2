@@ -1,0 +1,9 @@
+// cppfrontier: defines a constant after the member function that its value calls.
+// upstream: defines it with the types, ahead of `u`.
+// upstream-cpp1-error: used in nested name specifier
+#include <iostream>
+
+k: int == u::f();
+u: type = { f: () -> int == 3; }
+
+main: () = { std::cout << k << "\n"; }

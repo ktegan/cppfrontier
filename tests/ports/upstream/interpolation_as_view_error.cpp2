@@ -1,0 +1,12 @@
+// cppfrontier: rejects a view of an interpolation, which makes a temporary string.
+// upstream: translates it, and the view dangles.
+// expect-error: makes a temporary std::string, which this view or pointer would outlive
+// upstream-failure: heap-use-after-free
+#include <iostream>
+#include <string_view>
+
+main: () = {
+    x := 1;
+    s: std::string_view = "a string that is longer than the small buffer: (x)$";
+    std::cout << s << "\n";
+}

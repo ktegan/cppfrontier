@@ -1,0 +1,18 @@
+component kinds: 4
+positions 4 velocities 3 tags 3
+ship has pos+vel: true, rock: false
+step 1:
+  ship   (  1.00,  0.50) hp 100
+  rock   (  3.00,  4.00) hp 500
+  probe  (  3.00,  3.00) hp 50
+step 2:
+  ship   (  2.00,  1.00) hp 100
+  rock   (  3.00,  4.00) hp 500
+  probe  (  5.00,  5.00) hp 10
+step 3: lost 2
+  ship   (  3.00,  1.50) hp 100
+  rock   (  3.00,  4.00) hp 500
+  ship   (  3.00, -0.50) hp 100
+  rock   (  3.00,  4.00) hp 500
+alive: ship rock #3
+dust has position: true velocity: false

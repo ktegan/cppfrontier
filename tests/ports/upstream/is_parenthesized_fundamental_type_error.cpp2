@@ -1,0 +1,10 @@
+// cppfrontier: rejects a type in parentheses after `is`, where they hold a value.
+// upstream: emits `cpp2::impl::is(x, (int))`.
+// expect-error: 'int' is a type, not a value
+// upstream-cpp1-error: expected primary-expression before
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << (x is (int)) << "\n";
+}

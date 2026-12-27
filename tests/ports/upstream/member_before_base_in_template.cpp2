@@ -1,0 +1,15 @@
+// cppfrontier: a type template may declare a data member ahead of a base.
+// upstream: puts it in a helper base outside the template, where `T` is not known.
+// upstream-cpp1-error: does not name a type
+#include <iostream>
+
+base: type = { }
+derived: <T> type = {
+    public n: T = 3;
+    this: base = ();
+}
+
+main: () = {
+    d: derived<int> = ();
+    std::cout << d.n << "\n";
+}

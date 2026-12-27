@@ -1,0 +1,13 @@
+// Source: docs/language/invalidated-view.md: a pointer assigned again before
+// `return` refers to what the last assignment gives it, not to the local that
+// initialized it. An assignment whose value reads the pointer keeps it in the
+// object it points into.
+global: int = 5;
+other: int = 6;
+again: () -> *int = { x: int = 1; p: *int = x&; p = global&; return p; }
+twice: () -> *int = { x: int = 1; p: *int = x&; p = p; p = global&; p = other&; return p; }
+nested: (c: bool) -> *int = { x: int = 1; p: *int = x&; p = global&; if c { return p; } p = other&; return p; }
+through: () -> *int = { x: int = 1; p: *int = x&; p = global&; q := p; return q; }
+main: () = {
+    std::cout << again()* << twice()* << nested(true)* << nested(false)* << through()* << "\n";
+}

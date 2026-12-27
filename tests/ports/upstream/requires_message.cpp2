@@ -1,0 +1,8 @@
+// cppfrontier: a call that fails the constraint is reported with the message after `else`.
+// upstream: a `requires` clause has no message, and does not parse with one.
+// upstream-error: missing ';' at end of declaration or '=' at start of initializer (at 'else')
+// errors-from: clang
+// expect-error: no 'half' accepts these arguments: half takes an integer
+#include <concepts>
+half: <T> (x: T) -> T requires std::integral<T> else "half takes an integer" = x;
+main: () = { _ = half("a"); }

@@ -1,0 +1,11 @@
+// cppfrontier: `type` also marks a name of a `decltype` scope as a type, here in a
+//   template argument that is a pack expansion.
+// upstream: does not read it as a template argument, and reports the initializer.
+// upstream-error: ill-formed initializer (at 'std')
+#include <iostream>
+#include <string>
+#include <tuple>
+
+firsts: <Ts...> () -> _ = std::tuple_size_v<std::tuple<type decltype(Ts())::value_type...>>;
+
+main: () = { std::cout << firsts<std::string, std::wstring>() << "\n"; }

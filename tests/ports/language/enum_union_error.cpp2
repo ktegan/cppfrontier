@@ -1,0 +1,36 @@
+// Source: a Cpp1 `enum class` with a hidden value and a converting
+// constructor, and a tagged union with a defaulted member, ported to @enum
+// and @union. metafunctions.md: enumerators are public with deduced types, an
+// enum may not declare `operator=`, and a union alternative is public, has no
+// initializer and is not named `is_...` or `set_...`. Neither is named `_`.
+// A union generates its copy constructor, so it may not declare one; a
+// converting constructor is its own.
+// expect-error: an enumerator cannot be protected or private
+// expect-error: an enumerator is declared without a type, since its type is the enum; an underlying type is the metafunction's argument
+// expect-error: an enum may not have a user-defined operator=
+// expect-error: a union alternative cannot have an initializer
+// expect-error: a union alternative's name cannot start with 'is_' or 'set_'
+// expect-error: a union alternative cannot be protected or private
+// expect-error: (22,5): error: an enumerator must have a name, which its value is spelled with
+// expect-error: (28,5): error: a union alternative must have a name, which its accessors use
+// expect-error: (32,5): error: a union generates its default, copy and move constructors and assignments and its destructor, so it may not declare them
+color: @enum type = {
+    red;
+    private green;
+    blue: int = 3;
+    operator=: (out this, raw: int) = { }
+    _;
+}
+token: @union type = {
+    name: std::string = "x";
+    is_num: int;
+    private hidden: int;
+    _: double;
+}
+cell: @union type = {
+    n: int;
+    operator=: (out this, that) = { }
+    operator=: (out this, x: double) = { set_n(x as int); }
+}
+
+main: () = { }

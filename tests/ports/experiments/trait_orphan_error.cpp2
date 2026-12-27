@@ -1,0 +1,14 @@
+// Experiment trait: an @impl<Trait, Type> is declared in the namespace of the
+// trait or of the type, so that every user of both finds the same one.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: an implementation of 'Show' for 'int' must be declared in the namespace of the trait or of the type
+lib: namespace = {
+    Show: @trait type = { show: (this) -> std::string; }
+}
+app: namespace = {
+    Show_int: @impl<lib::Show, int> type = {
+        show: (x: int) -> std::string = "int";
+    }
+}
+main: () = { }

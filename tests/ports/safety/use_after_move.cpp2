@@ -1,0 +1,21 @@
+// Check use-after-move (docs/language/use-after-move.md): a name explicitly
+// moved may be used again once it is assigned.
+// use_after_move_error.cpp2 and use_after_move_warning.cpp2 hold the uses that
+// are reported.
+#include <iostream>
+#include <string>
+#include <vector>
+
+keep: (inout all: std::vector<std::string>, move s: std::string) = { all.push_back(s); }
+
+main: () -> int = {
+    all: std::vector<std::string> = ();
+    s: std::string = "first";
+    keep(all, move s);
+    s = "second";
+    keep(all, move s);
+    for all do (x) {
+        std::cout << x << "\n";
+    }
+    return 0;
+}

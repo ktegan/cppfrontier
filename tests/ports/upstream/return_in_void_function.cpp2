@@ -1,0 +1,14 @@
+// cppfrontier: `return;` is valid in a function declared `-> void`.
+// upstream: requires a value there.
+// upstream-error: return statement must have an expression
+#include <iostream>
+
+show: (x: int) -> void = {
+    if x < 0 { return; }
+    std::cout << x << "\n";
+}
+
+main: () = {
+    show(-1);
+    show(2);
+}

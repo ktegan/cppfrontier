@@ -1,0 +1,28 @@
+// Source: written for cppfrontier as a larger program split into a header
+// and two translation units. Exercises: a discrete event queue in a `.h2`
+// header: an @enum kind, an @union payload, a type with copy and converting
+// constructors and an inspect on its kind, a std::priority_queue ordered by
+// a function pointer, handlers as std::function of a Cpp2 function type, a
+// variadic function template with a fold, and namespace-scope objects that
+// both units update; the second unit registers handlers that capture a
+// namespace-scope string by pointer. Upstream: an inspect initializing a
+// declared local, which upstream reports as an unsupported inspect
+// statement.
+// link: event_queue_split.tu.cpp2
+#include "event_queue_split.h2"
+
+namespace sim { auto install_handlers(queue& q) -> void; }
+
+main: () = {
+    q: sim::queue = ();
+    sim::install_handlers(q);
+    q.post(0, sim::event_kind::tick, sim::tick_payload(3));
+    q.post(2, sim::event_kind::message, sim::text_payload("hello"));
+    sim::type_keys(q, 'a', 'b', 'c');
+    q.post(50, sim::event_kind::stop, sim::payload());
+    q.post(60, sim::event_kind::message, sim::text_payload("never"));
+    stopped := q.run_until(100);
+    for sim::log do (line) { std::cout << line << "\n"; }
+    std::cout << "stopped at " << stopped << " after " << q.dispatched << " events, " << q.size() << " pending\n";
+    std::cout << "sequence numbers used: " << sim::next_sequence << "\n";
+}

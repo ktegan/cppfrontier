@@ -1,0 +1,10 @@
+// cppfrontier: prints 3. An assignment to a name in parentheses is one to the name,
+//   and initializes it.
+// upstream: rejects the statement.
+// upstream-error: invalid statement encountered inside a compound-statement
+#include <iostream>
+main: () = {
+    x: int;
+    (x) = 3;
+    std::cout << x << "\n";
+}

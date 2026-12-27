@@ -1,0 +1,37 @@
+// Identifier types of the library, hashable and formattable.
+#include <format>
+#include <functional>
+#include <string>
+
+lib: namespace = {
+
+book_id: @value @hashable type = {
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = x; }
+    to_string: (this) -> std::string = std::format("B{:03}", n);
+}
+
+member_id: @ordered @hashable type = {
+    public code: std::string = ();
+    operator=: (out this) = { }
+    operator=: (out this, c: std::string) = { code = c; }
+    operator=: (out this, that) = { code = that.code; }
+}
+
+genre: @enum type = { fiction; science; history; children; }
+
+}
+
+template <>
+struct std::formatter<lib::book_id> : std::formatter<std::string> {
+    auto format(lib::book_id const& id, std::format_context& ctx) const {
+        return std::formatter<std::string>::format(id.to_string(), ctx);
+    }
+};
+
+template <>
+struct std::formatter<lib::member_id> : std::formatter<std::string> {
+    auto format(lib::member_id const& id, std::format_context& ctx) const {
+        return std::formatter<std::string>::format("M:" + id.code, ctx);
+    }
+};

@@ -1,0 +1,10 @@
+// cppfrontier: a constraint on a pack applies to each element, `std::integral auto
+//   const& ...xs`.
+// upstream: emits a constraint that names the pack without expanding it.
+// upstream-cpp1-error: parameter packs not expanded with
+#include <concepts>
+#include <iostream>
+
+sum: (xs...: _ is std::integral) -> _ = (xs + ...);
+
+main: () = { std::cout << sum(1, 2, 3) << "\n"; }

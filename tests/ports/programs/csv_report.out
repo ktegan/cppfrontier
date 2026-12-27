@@ -1,0 +1,15 @@
+6 rows, columns: region product units price note
+[north][widget][10][2.50][-]
+[south][widget][4][2.50][bulk, discounted]
+[north][gadget][7][10.00][said "hi"]
+[east][widget][-][2.50][missing units]
+[south][gadget][3][9.50][two
+lines]
+[north][widget][6][2.75][-]
+sum units by region: north=23.0 south=7.0
+mean units by region: north=7.7 south=3.5
+max units by region: north=10.0 south=4.0
+first product in two regions: widget
+error at line 2: unterminated quoted field
+error at line 1: quote inside an unquoted field
+ok: 2 rows

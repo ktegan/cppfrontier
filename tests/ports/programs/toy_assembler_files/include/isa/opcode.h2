@@ -1,0 +1,36 @@
+// The opcodes of a small register machine and their operand counts.
+#include <array>
+#include <optional>
+#include <string_view>
+
+isa: namespace = {
+
+opcode: @enum<u8> type = {
+    mov; add; sub; mul; div; mod; cmp;
+    jmp; jz; jnz; jlt;
+    call; ret; push; pop; out; halt;
+}
+
+all_opcodes: std::array<opcode, 17> == (
+    opcode::mov, opcode::add, opcode::sub, opcode::mul, opcode::div, opcode::mod, opcode::cmp,
+    opcode::jmp, opcode::jz, opcode::jnz, opcode::jlt,
+    opcode::call, opcode::ret, opcode::push, opcode::pop, opcode::out, opcode::halt
+);
+
+is_jump: (op: opcode) -> bool =
+    op == opcode::jmp || op == opcode::jz || op == opcode::jnz || op == opcode::jlt || op == opcode::call;
+
+operand_count: (op: opcode) -> int = {
+    if op == opcode::ret || op == opcode::halt { return 0; }
+    if is_jump(op) || op == opcode::push || op == opcode::pop || op == opcode::out { return 1; }
+    return 2;
+}
+
+parse_opcode: (name: std::string_view) -> std::optional<opcode> = {
+    for all_opcodes do (op) {
+        if op.to_string() == name { return op; }
+    }
+    return std::nullopt;
+}
+
+}

@@ -1,0 +1,18 @@
+// cppfrontier: defines a nested type that derives from its enclosing type after
+//   that type.
+// upstream: defines it in place, where the enclosing type is incomplete.
+// upstream-cpp1-error: invalid use of incomplete type
+#include <iostream>
+
+expr: type = {
+    literal: type = {
+        this: expr = ();
+        public value: int = 3;
+    }
+    public n: int = 1;
+}
+
+main: () = {
+    x: expr::literal = ();
+    std::cout << x.n << x.value << "\n";
+}

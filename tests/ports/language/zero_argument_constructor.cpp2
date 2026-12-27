@@ -1,0 +1,53 @@
+// Source: types.md "implicit": a constructor is `explicit` unless declared
+// `implicit`, but a call without arguments converts nothing, so a constructor
+// callable without arguments, from defaults or a pack, is not explicit for it,
+// as a default constructor `(out this)` is not: `{}` copy-list-initializes a
+// value, as in `return {};` and an array's elements, while arguments do not convert.
+// Beside a default constructor, such a call stays ambiguous.
+#include <array>
+#include <type_traits>
+V: type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, a: int = 3, b: int = 4) = { x = a; y = b; }
+}
+W: type = {
+    public n: int = 0;
+    operator=: (out this, forward xs...: _) = { n = sizeof...(xs); }
+}
+S: type = {
+    public s: std::string = ();
+    operator=: (out this, forward t: std::string = "cd") = { s = t; }
+}
+T: <U: type> type = {
+    public u: U = ();
+    operator=: <K: int = 5> (out this, k: int = K) = { u = k; }
+}
+Q: <Ts...: type> type = {
+    public n: int = 0;
+    operator=: (out this, xs...: Ts) = { n = sizeof...(xs); }
+}
+D: type = {
+    public x: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, v: int = 3) = { x = v; }
+}
+auto make_v() -> V { return {}; }
+auto make_w() -> W { return {}; }
+auto make_s() -> S { return {}; }
+auto make_t() -> T<int> { return {}; }
+auto make_q() -> Q<> { return {}; }
+takev: (v: V) -> int = v.x * 10 + v.y;
+takew: (w: W) -> int = w.n;
+main: () = {
+    a: std::array<V, 2> = ();
+    b: std::array<W, 2> = ();
+    c: std::array<S, 2> = ();
+    std::cout << a[1].x << a[1].y << b[1].n << c[1].s << make_v().y << make_w().n << make_s().s << make_t().u << make_q().n << "\n";
+    std::cout << takev(()) << takew(()) << "\n";
+    v: V = (7);
+    w: W = (1, 2);
+    d: D = (6);
+    std::cout << v.x << v.y << w.n << V(8, 9).y << d.x << "\n";
+    std::cout << std::is_convertible_v<int, V> << std::is_convertible_v<int, W> << std::is_convertible_v<std::string, S> << std::is_convertible_v<int, Q<int>> << "\n";
+}

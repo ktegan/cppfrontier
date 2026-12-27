@@ -1,0 +1,28 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and declarations.md: Cpp2
+// declarations may be in any order. A constant that names a type or object
+// a Cpp1 line before it declares at file scope moves ahead of an earlier use
+// past a later #include, also when the line declares it after a class body,
+// as a typedef of an unnamed struct does, or after a `,`, also one in
+// parentheses, `(*fp)`, and an unscoped enumerator.
+#include <array>
+#include <iostream>
+typedef struct { int v; int w; } Pair, *PairPtr;
+int first = 1, second = 2;
+int (*fp)(int) = nullptr, triple[3] = {};
+enum Count { zero, one, two };
+Holder: type = {
+    public a: std::array<int, pair_size> = ();
+    public b: std::array<int, total> = ();
+    public c: std::array<int, triple_size> = ();
+    public d: std::array<int, count> = ();
+}
+pair_size: int == sizeof(Pair) / sizeof(int);
+total: int == pair_size + sizeof(second) / sizeof(int);
+triple_size: int == sizeof(triple) / sizeof(int);
+count: int == two;
+#include <vector>
+main: () = {
+    p: Pair = (3, 4);
+    std::cout << Holder().a.size() << " " << Holder().b.size() << " " << p.v + p.w + first + second
+              << " " << Holder().c.size() << Holder().d.size() << "\n";
+}

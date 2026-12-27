@@ -1,0 +1,16 @@
+// An initialization in a loop from which a path reaches the next iteration, which
+// would initialize the local again, and one that a loop may end without.
+// expect-error: (9,30): error: local variable a cannot be initialized here, where the loop's next iteration would initialize it again
+// expect-error: (12,21): error: local variable b cannot be initialized here
+// expect-error: (15,20): error: local variable c is used before it was initialized
+init: (out x: int) -> bool = { x = 1; return true; }
+main: (args) = {
+    a: int;
+    while args.ssize() > 1 { a = 1; }
+    b: int;
+    while true {
+        if init(out b) { break; }
+    }
+    c: int; for args do (_) { c = 1; break; }
+    _ = b; _ = 1 + c;
+}

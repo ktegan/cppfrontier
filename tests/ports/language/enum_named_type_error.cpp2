@@ -1,0 +1,9 @@
+// Source: metafunctions.md "enum" and upstream issue #878: each enumerator is
+// a constant of the enum's type, and `a: type == 0` declares a type alias,
+// so an enum cannot be named `type`. Upstream fails to parse the enumerators
+// it generates.
+// expect-error: (7,5): error: an @enum cannot be named 'type': its enumerators, declared 'name: type == value', would be type aliases
+ns: namespace = {
+    type: @enum type = { a; b; }
+}
+main: () = { }

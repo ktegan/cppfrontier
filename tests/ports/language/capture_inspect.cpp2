@@ -1,0 +1,12 @@
+// docs/LANGUAGE.md "Functions and parameters": a capture is a read-only copy,
+// `const` in every use, so an `inspect` of one that names every case of a sum
+// type needs no `is _`, and a check reads one type for it in `is`, `as` and a call.
+Shape: @adt type = { Circle: (radius: int); Empty: (); }
+
+main: () = {
+    s: Shape = Shape::Circle(5);
+    size := :() -> int = inspect s$ -> int { is Shape::Circle(r) = r; is Shape::Empty = 0; };
+    grouped := :() -> int = inspect (s$) -> int { is Shape::Circle = 1; is Shape::Empty = 0; };
+    round := :() -> bool = s$ is Shape::Circle;
+    std::cout << size() << grouped() << round() << "\n";
+}

@@ -1,0 +1,8 @@
+// The sum types of the adt_header_inspect_error port.
+Opt: @adt type = {
+    some: (v: int);
+    none: ();
+}
+Shape: @sealed @polymorphic_base type = { area: (virtual this) -> double; }
+Circle: type = { this: Shape = (); area: (override this) -> double = 1.0; }
+Square: type = { this: Shape = (); area: (override this) -> double = 2.0; }

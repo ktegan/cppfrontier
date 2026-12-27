@@ -1,0 +1,15 @@
+// Source: LANGUAGE.md "`#if` branches": a declaration that moves out of its
+// conditional branch, `Inner` to before `Outer`, which holds one, stays
+// conditional: with `HAS_INNER` not defined, neither is compiled, and the
+// Cpp1 `Inner` after them is the only one.
+#include <iostream>
+#ifdef HAS_INNER
+Outer: type = { public inner: Inner = (); }
+#ifdef HAS_INNER
+Inner: type = { public x: int = 42; }
+#endif
+#endif
+struct Inner { int x = 7; };
+main: () = {
+    std::cout << Inner().x << "\n";
+}

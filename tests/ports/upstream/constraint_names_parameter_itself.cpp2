@@ -1,0 +1,9 @@
+// cppfrontier: a constraint that names its own or a later template parameter
+//   becomes a `requires` clause, since Cpp1 declares a parameter after its constraint.
+// upstream: writes `template<std::totally_ordered_with<T> T>`, where `T` is not
+//   declared yet.
+// upstream-cpp1-error: was not declared in this scope
+#include <concepts>
+#include <iostream>
+less: <T: std::totally_ordered_with<T>> (a: T, b: T) -> bool = a < b;
+main: () = { std::cout << less(1, 2) << "\n"; }

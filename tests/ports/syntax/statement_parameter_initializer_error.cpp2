@@ -1,0 +1,13 @@
+// Source: declarations.md "From functions to local scopes, and back again":
+// a statement parameter is declared with its initializer. A parenthesized
+// list that a block or loop follows cannot be an expression, so a name in it
+// without one is reported as a statement parameter missing its initializer.
+// expect-error: statement_parameter_initializer_error.cpp2(10,6): error: a statement parameter requires an initializer
+// expect-error: statement_parameter_initializer_error.cpp2(11,11): error: a statement parameter requires an initializer
+// expect-error: statement_parameter_initializer_error.cpp2(12,14): error: a statement parameter requires an initializer
+main: () = {
+    y := 5;
+    (x) { std::cout << x; }
+    (copy i) while i < y next i++ { }
+    (k := y, j) L: for (1, 2) do (e) { continue L; }
+}

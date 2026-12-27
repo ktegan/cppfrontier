@@ -1,0 +1,11 @@
+// Source: expressions.md "is": a named generic function is a predicate,
+// `x is (pos)`, also as an inspect alternative, as in upstream.
+pos: (x) -> bool = x > 0;
+posi: (x: int) -> bool = x > 0;
+sign: <T> (x: T) -> std::string = inspect x -> std::string { is (pos) = "+"; is _ = "-"; };
+main: () = {
+    x := 7;
+    y := -2;
+    std::cout << (x is (pos)) << (y is (pos)) << (x is (posi)) << "\n";
+    std::cout << inspect y -> std::string { is (pos) = "+"; is _ = "-"; } << sign(2.5) << "\n";
+}

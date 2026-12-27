@@ -1,0 +1,24 @@
+// cppfrontier: prints 0. Assigning 5 to the union destroys the `tracked` it held.
+// upstream: prints 1. The assignment resets the storage and the discriminator first,
+//   so the `tracked` is not destroyed.
+// upstream-output: 1
+#include <iostream>
+
+live: int = 0;
+tracked: type = {
+    operator=: (out this) = { live++; }
+    operator=: (out this, that) = { live++; }
+    operator=: (move this) = { live--; }
+}
+U: @union type = {
+    n: int;
+    t: tracked;
+    operator=: (out this, x: int) = { set_n(x); }
+}
+
+main: () = {
+    u: U = (1);
+    u.set_t();
+    u = 5;
+    std::cout << live << "\n";
+}

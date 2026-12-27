@@ -1,0 +1,12 @@
+// cppfrontier: rejects an object named `_` with a deduced type in every scope.
+// upstream: rejects it as a local only, and accepts a statement parameter.
+// expect-error: an object can have an anonymous name or an anonymous type, but not both
+// upstream-output: f
+// upstream-output: body
+#include <iostream>
+
+f: () -> int = { std::cout << "f\n"; return 1; }
+
+main: () = {
+    (_ := f()) { std::cout << "body\n"; }
+}

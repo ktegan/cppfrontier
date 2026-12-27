@@ -1,0 +1,12 @@
+// cppfrontier: rejects a deduced type in the type after `is`, other than a whole `_`.
+// upstream: emits `std::vector<_>`, which does not compile.
+// expect-error: 'is' needs a type, but this one is deduced
+// upstream-cpp1-error: _
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+#include <vector>
+
+main: () = {
+    v: std::vector<int> = (1, 2);
+    std::cout << (v is std::vector<_>) << "\n";
+}

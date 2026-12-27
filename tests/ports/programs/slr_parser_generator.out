@@ -1,0 +1,12 @@
+E: FIRST { ( - num } FOLLOW { $ ) + - }
+T: FIRST { ( - num } FOLLOW { $ ) * + - / }
+F: FIRST { ( - num } FOLLOW { $ ) * + - / }
+states 18 actions 81 gotos 13 conflicts 0
+state 0: (=s1 -=s2 num=s6
+       1 + 2 * 3 = 7
+     (1 + 2) * 3 = 9
+     10 / 4 - -2 = 4.5
+ 2 * (3 + 4) * 5 = 70
+             1 + : syntax error at token 2 '$'
+              (2 : syntax error at token 2 '$'
+               7 = 7

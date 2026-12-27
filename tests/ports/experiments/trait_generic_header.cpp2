@@ -1,0 +1,28 @@
+// Experiment trait: generic traits of an included header, one of which requires
+// another trait.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+#include "trait_generic_header.h2"
+X: @struct @impl<lib::Into<int>> type = { into: (this) -> int = 4; }
+Y: @impl<lib::Into<std::string>, X> type = { into: (_: X) -> std::string = "why"; }
+f: <W: lib::Into<int>> (w: W) -> int = w.into() + w.both().first;
+Count: @struct @impl<lib::Iterator> @impl<lib::Collect<std::vector<int>>> type = {
+    Item: type == int;
+    n: int = 0;
+    next: (inout this) -> std::optional<int> = { if n == 3 { return std::nullopt; } n++; return n; }
+    collect: (inout this) -> std::vector<int> = {
+        r: std::vector<int> = ();
+        while true { o := next(); if !o.has_value() { break; } r.push_back(o*); }
+        return r;
+    }
+}
+g: <I: lib::Collect<std::vector<int>>> (copy i: I) -> int = { r := i.collect(); _ = i; return r.back(); }
+main: () = {
+    std::cout << f(X()) << " " << g(Count()) << "\n";
+}

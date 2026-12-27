@@ -1,0 +1,40 @@
+// Source: hello-world.md "Order-independent by default": a type that holds a
+// later type whole follows that type's definition, also when the later type
+// names it in a member function's signature, since every type is declared
+// ahead; through a chain of held types, namespaces and reopened namespaces
+// too. A type that needs the earlier one complete, as `B::arr` needs `A::k`,
+// stays after it.
+// Upstream emits them in source order, which does not compile.
+Graph: type = {
+    public root: Node = ();
+    size: (this) -> int = root.count(this);
+}
+Node: type = {
+    public n: int = 2;
+    count: (this, g: Graph) -> int = g.root.n + n;
+}
+N: namespace = {
+    Outer: type = { public mid: M::Mid = (); }
+    M: namespace = {
+        Mid: type = { public leaf: Leaf = (); }
+        Leaf: type = {
+            public v: int = 3;
+            of: (this, o: Outer) -> int = o.mid.leaf.v * 10;
+        }
+    }
+}
+R: namespace = {
+    Holder: type = { public part: Part = (); }
+}
+R: namespace = {
+    Part: type = { public p: int = 5; of: (this, h: Holder) -> int = h.part.p; }
+}
+A: type = {
+    f: (this) -> B = ();
+    k: int == 4;
+}
+B: @struct type = { arr: std::array<int, A::k> = (); }
+main: () = {
+    std::cout << Graph().size() << " " << N::M::Leaf().of(N::Outer()) << " "
+              << R::Part().of(R::Holder()) << " " << A().f().arr.size() << "\n";
+}

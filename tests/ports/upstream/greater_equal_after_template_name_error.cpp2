@@ -1,0 +1,11 @@
+// cppfrontier: rejects it. A `>=` in an expression is an operator and does not close a
+//   template argument list, so the `<` is a comparison; `> >= 0u` compares the value.
+// upstream: prints 1. It splits the `>=` when the `<` touches the name before it.
+// expect-error: 'int' is a type, not a value - a '>' joined to the next token
+// upstream-output: 1
+#include <iostream>
+#include <type_traits>
+
+main: () = {
+    std::cout << (std::extent_v<int>>=0u) << "\n";
+}

@@ -1,0 +1,17 @@
+doc
+  head
+    title "Intro"
+  body class=main
+    p "first"
+    p "second" id=second
+    ul
+      li "one"
+      li "two"
+paragraphs 2
+  doc/body/p id=''
+  doc/body/p id='second'
+last li parent ul
+body class main
+w1 sees guide; w2 sees guide
+w1 sees guide (kept 1)
+w2 sees nothing

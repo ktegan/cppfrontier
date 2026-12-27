@@ -1,0 +1,12 @@
+// A ';' does not end a default argument; one after a function expression's
+// own body is stray too.
+// expect-error: (7,15): error: a default argument ends at the ',' or ')' after it - remove the ';'
+// expect-error: (8,34): error: a default argument ends at the ',' or ')' after it - remove the ';'
+// expect-error: (9,25): error: a default argument ends at the ',' or ')' after it - remove the ';'
+
+f: (x: int = 1;) = { }
+g: (x: int, h := :() -> int = 1; ;) = { }
+k: (v: std::string = "a"; , w: int = 2) = { }
+ok: (h := :() -> int = 1;, x: int = 2) = { }
+
+main: () = { }

@@ -1,0 +1,28 @@
+// Source: functions.md "Named return values": a function's declaration
+// defines the struct of its named return values, so it follows the
+// definitions of their types, also of a later type whose member function
+// calls it, of a type template, of a type in another namespace, and for a
+// member function, of a later type or a nested type.
+f: (n: int) -> (p: P, m: int) = { p = (); m = n + p.get(); }
+P: @value type = {
+    public a: int = 0;
+    get: (this) -> int = a + 1;
+    twice: (this) -> int = f(a).m * 2;
+}
+t: <T> (x: T) -> (a: W<T>, b: int) = { a = (); b = x; }
+W: @value <T> type = { public v: T = (); }
+N: namespace = { g: (n: int) -> (r: M::R, k: int) = { r = (); k = n + r.z; } }
+M: namespace = { R: @struct type = { z: int = 4; } }
+S: @struct type = {
+    k: int = 2;
+    f: (this) -> (a: Q, b: int) = { a = (); b = k + a.z; }
+    g: (this) -> (a: S::In, b: int) = { a = (); b = a.y; }
+    In: @struct type = { y: int = 7; }
+}
+Q: @struct type = { z: int = 3; }
+main: () = {
+    p: P = ();
+    s: S = ();
+    std::cout << f(2).m << " " << p.twice() << " " << t(5).b << " " << N::g(1).k << "\n";
+    std::cout << s.f().b << " " << s.g().b << "\n";
+}

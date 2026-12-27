@@ -1,0 +1,25 @@
+// Source: Cpp1 `template<typename T, typename U = typename T::template
+// holder<int>::type>`. A template parameter's type and default type are type
+// positions, so a member template of an earlier template parameter takes
+// `template`, as in any other type: `T::holder<int>::type` names it.
+J: type = {
+    holder: <V: type> type = { type: type == V; }
+    sz: <V: type> std::size_t == sizeof(V);
+}
+a: <T: type, U: type = T::holder<int>::type> type = { public u: U = 1; }
+b: <T: type, N: T::holder<int>::type = 3> type = { n: () -> int = N; }
+c: <T: type, N: std::size_t = T::sz<long>> type = { n: () -> std::size_t = N; }
+d: <T: type, N: T::size_type> type = { n: () -> T::size_type = N; }
+f: <T: type, U: type = T::holder<int>::type> () -> U = 4;
+g: <T: type, N: T::holder<int>::type = 5> () -> int = N;
+outer: <T: type> type = {
+    in_t: <U: type = T::holder<char>::type> type = { public u: U = 'z'; }
+    m: <U: type = T::holder<int>::type> (this) -> U = 6;
+}
+main: () = {
+    x: a<J> = ();
+    o: outer<J> = ();
+    i: outer<J>::in_t<> = ();
+    std::cout << x.u << b<J>::n() << c<J>::n() << d<std::vector<int>, 7>::n() << "\n";
+    std::cout << f<J>() << g<J>() << o.m() << i.u << "\n";
+}

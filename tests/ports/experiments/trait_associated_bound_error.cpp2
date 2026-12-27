@@ -1,0 +1,22 @@
+// Experiment trait: an associated type satisfies its bound, a function has its
+// type, and a body uses it as what the bound promises.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: the associated type 'Item' of 'Two' does not satisfy 'Show', as the trait 'Bag' requires
+// expect-error: the associated type 'Key' of 'Four' does not satisfy 'std::integral', as the trait 'Keyed' requires
+// expect-error: 'Three' does not have the function 'get' of the trait 'Bag'
+// expect-error: no operator takes operands of types 'Bag_Item<Bag_archetype>' and 'int'
+#include <concepts>
+#include <string>
+Show: @trait type = { show: (this) -> std::string; }
+Show_int: @impl<Show, int> type = { show: (i: int) -> std::string = "i(i)$"; }
+Bag: @trait type = { Item: Show; get: (this) -> Item; }
+Keyed: @trait type = { Key: std::integral; }
+Two: @impl<Bag> @basic_value type = { Item: type == double; get: (this) -> double = 1.0; }
+Four: @impl<Keyed> type = { Key: type == double; }
+Three: @impl<Bag> @basic_value type = { Item: type == int; get: (this) -> std::string = "a"; }
+more: <B: Bag> (b: B) = {
+    x: B::Item = b.get();
+    std::cout << x + 1;
+}
+main: () = { }

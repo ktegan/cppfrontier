@@ -1,0 +1,10 @@
+// cppfrontier: prints 4. The string holds each character of its text.
+// upstream: prints 2. The piece before the interpolation ends at its null character.
+// upstream-output: 2
+#include <iostream>
+
+main: () = {
+    x: int = 7;
+    s := "a\0b(x)$";
+    std::cout << s.size() << "\n";
+}

@@ -1,0 +1,12 @@
+x * (y + 1) = 16.5 (names: x y)
+rate * 100 - x = 22 (names: rate x)
+error at 9: unexpected token
+  2 * (x + 
+           ^
+error at 2: trailing input
+  x y
+    ^
+unknown + 1 = 1 (names: unknown)
+largest: rate * 100 - x = 22
+tokens 6 of 16 chars: [alpha] [+] [beta] [*] [2] [] (6 calls)
+x + rate = 3.25

@@ -1,0 +1,28 @@
+// Experiment trait: traits that a requires clause names bound a template
+// parameter and its associated types.
+// flags: -experiment=trait
+Iter: @trait type = { Item: type; next: (inout this) -> std::optional<Item>; empty: () -> Self; }
+Show: @trait type = { show: (this) -> std::string; kind: () -> std::string; }
+Count: @struct @impl<Iter> type = { Item: type == int; n: int = 0;
+    next: (inout this) -> std::optional<int> = { if n == 3 { return (); } n++; return n; }
+    empty: () -> Count = Count(3); }
+Si: @impl<Show, int> type = { show: (x: int) -> std::string = "<(x)$>"; kind: () -> std::string = "int"; }
+join: <I> (copy it: I) -> std::string requires Iter<I> && Show<I::Item> = {
+    r := I::Item::kind();
+    while true { v := it.next(); if !v { break; } r += v*.show(); }
+    e := I::empty();
+    if !e.next() { r += "."; }
+    _ = e;
+    return r;
+}
+join2: <I: Iter> (copy it: I) -> std::string requires (Show<I::Item>) = {
+    r := I::Item::kind() + it.next()*.show();
+    _ = it;
+    return r;
+}
+H: <I> type requires Iter<I> && Show<I::Item> = {
+    v: I::Item;
+    operator=: (out this, x: I::Item) = { v = x; }
+    f: (this) -> std::string = I::Item::kind() + v.show();
+}
+main: () = { h: H<Count> = 9; std::cout << join(Count()) << join2(Count()) << h.f() << "\n"; }

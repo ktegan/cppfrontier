@@ -1,0 +1,41 @@
+-- round 1 --
+Merlin   attacks for 14 (fire) -> Slime -18 [0]
+Arthur   attacks for 11 (physical) -> Troll -7 [43]
+Goo      attacks for 6 (poison) -> Arthur -1 [39]
+Troll    attacks for 16 (physical) -> Merlin -14 [10]
+  Arthur suffers poison 1
+-- round 2 --
+Merlin   attacks for 19 (fire) -> Goo -18 [0]
+Arthur   attacks for 10 (physical) -> Troll -6 [37]
+Troll    attacks for 16 (physical) -> Merlin -10 [0]
+  Arthur suffers poison 1
+-- round 3 --
+Arthur   attacks for 11 (physical) -> Troll -7 [30]
+Troll    attacks for 14 (physical) -> Arthur -8 [29]
+  Arthur suffers poison 1
+-- round 4 --
+Arthur   attacks for 10 (physical) -> Troll -6 [24]
+Troll    attacks for 14 (physical) -> Arthur -8 [20]
+  Arthur suffers poison 1
+-- round 5 --
+Arthur   attacks for 13 (physical) -> Troll -9 [15]
+Troll    guards 1 turns
+  Arthur suffers poison 1
+-- round 6 --
+Arthur   attacks for 11 (physical) -> Troll -7 [8]
+Troll    attacks for 13 (physical) -> Arthur -7 [11]
+  Arthur suffers poison 1
+-- round 7 --
+Arthur   guards 2 turns
+Troll    attacks for 16 (physical) -> Arthur -5 [5]
+  Arthur suffers poison 0
+-- round 8 --
+Arthur   attacks for 11 (physical) -> Troll -7 [1]
+Troll    attacks for 13 (physical) -> Arthur -3 [2]
+  Arthur suffers poison 0
+-- round 9 --
+Arthur   guards 2 turns
+Troll    attacks for 12 (physical) -> Arthur -2 [0]
+result: monsters win after 9 rounds
+Arthur=0/40 Merlin=0/24 Slime=0/18 Troll=1/50 Goo=0/18 
+slow fast true true 10 poison

@@ -1,0 +1,21 @@
+// Source: hello-world.md "Order-independent by default": a constant that
+// calls a constexpr member defined after the types (here because it names a
+// later type, or a constant that does) through an alias of a specialization
+// of a type template, `w::f()` or `M::u::g()`, follows that member's
+// definition, as one that names the template's specialization does.
+k :== w::f();
+w: type == v<int>;
+v: <T: type> type = {
+    f: () -> int == other().v;
+}
+M: namespace = {
+    u_t: <T: type> type = {
+        f: () -> int == other().v;
+        k: int == f() * 10;
+        g: () -> int == k + 1;
+    }
+    u: type == u_t<int>;
+}
+other: type = { public v: int = 7; }
+d :== M::u::g();
+main: () = { std::cout << k << " " << d << "\n"; }

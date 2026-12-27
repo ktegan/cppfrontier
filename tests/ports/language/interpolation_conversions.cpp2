@@ -1,0 +1,122 @@
+// Source: expressions.md "String interpolation": `(x)$` converts `x` with
+// `cpp2::to_string`: a `bool`, an element of a `std::vector<bool>` or a
+// `std::bitset` and a `std::atomic<bool>` as `true` or `false`, also with a
+// format specification, a
+// `std::integral_constant` such as the `std::true_type` that `x is int`
+// returns by its value, also with a format specification, a `char` and a
+// `std::string_view` as their text, `nullptr` as `nullptr`, then as `std::format` formats it, as
+// with a format specification, so a class with a `std::formatter` and an
+// `operator<<` is the formatter's text, but a range with a member
+// `to_string()` or an `operator<<` is that text, then a member `to_string()`, as an
+// `@enum` has, a free `to_string` that is no template and takes exactly the
+// value's type (not a base, though UFCS `x.to_string()` calls that one),
+// `std::to_string` and `operator<<`, and an enumeration, as a Cpp1
+// `enum class` or `std::byte`, by its underlying integer, also with a format
+// specification, so `(lv:x)$` is hexadecimal; a `char8_t`, `wchar_t`, `char16_t` and `char32_t` as
+// their character in UTF-8, as `x as std::string` does; a `std::reference_wrapper`
+// converts the value it refers to, also with a format specification, as a
+// `std::atomic` its value, so `(n:5)$` of a `std::atomic<int>` aligns right
+// and `(n:x)$` is hexadecimal. A
+// format specification on a type `std::format` cannot format applies to
+// its text. A `std::pair` or `std::tuple` is as `std::format` formats it,
+// with or without a format specification, `(1, "a")`, as in a range.
+// Upstream: a class with an explicit
+// `operator bool` prints `true`, an `@enum` value, a class with a free
+// `to_string` and a
+// `std::reference_wrapper<std::string>` "(customize me ...)", a `char8_t`,
+// `char16_t` or `char32_t` a number, also `as std::string`, and
+// `(x is i32:d)$` and `(c:<7)$` for an `@enum` do not compile, and
+// `(pr)$` does not quote a pair's string, `(1, a)`, a class with a
+// `std::formatter` and an `operator<<` is the `operator<<` text without a
+// format specification, and an `enum class` or `std::byte` "(customize me ...)".
+// A value of a type with none of them is still "(customize me ...)".
+#include <bitset>
+#include <functional>
+#include <iostream>
+struct flag { explicit operator bool() const { return true; } };
+inline std::ostream& operator<<(std::ostream& o, flag) { return o << "flag"; }
+struct opaque { };
+struct both { };
+inline std::ostream& operator<<(std::ostream& o, both) { return o << "stream"; }
+template<> struct std::formatter<both> : std::formatter<std::string_view> {
+    auto format(both, auto& context) const {
+        return std::formatter<std::string_view>::format("formatter", context);
+    }
+};
+enum class level : char { low = 'a', high = 'b' };
+enum class shade { dark };
+inline std::ostream& operator<<(std::ostream& o, shade) { return o << "dark"; }
+struct streamed_range { int items[2] = {1, 2};
+    auto begin() const { return items + 0; } auto end() const { return items + 2; } };
+inline std::ostream& operator<<(std::ostream& o, streamed_range) { return o << "streamed"; }
+
+named: type = {
+    operator=: (out this) = { }
+    to_string: (this) -> std::string = "named";
+}
+color: @enum type = { red; green; }
+bag: type = {
+    public items: std::vector<int> = (4, 5);
+    operator=: (out this) = { }
+    begin: (this) -> _ = items.begin();
+    end: (this) -> _ = items.end();
+    to_string: (this) -> std::string = "bag of (items.ssize())$";
+}
+point: type = {
+    public x: int = 1;
+    operator=: (out this) = { }
+}
+to_string: (p: point) -> std::string = "point((p.x)$)";
+derived_point: type = {
+    this: point = ();
+    operator=: (out this) = { }
+}
+
+main: () = {
+    f: flag = ();
+    n: named = ();
+    c := color::green;
+    x := 5;
+    std::cout << "(f)$ (n)$ (c)$ (true)$ ('c')$ (std::string_view(\"sv\"))$ (nullptr)$\n";
+    std::cout << "(x is int)$ (x is long)$ [(x is int:d)$] [(x is long:>6)$] (3.5)$\n";
+    v: std::vector<bool> = (true, false);
+    a: std::atomic<bool> = true;
+    b: std::bitset<2> = 1;
+    std::cout << "(v[0])$ (v[1])$ (a)$ (b[0])$ (b[1])$\n";
+    std::cout << "[(v[0]:>5)$] [(a:<6)$] [(b[0]:^7)$] [(b[1]:>6)$]\n";
+    ai: std::atomic<int> = 42;
+    ad: std::atomic<double> = 0.5;
+    std::cout << "(ai)$ [(ai:5)$] [(ai:x)$] (ad)$ [(ad:.2f)$]\n";
+    t := true;
+    s: std::string = "text";
+    rb: std::reference_wrapper<bool> = t;
+    rs: std::reference_wrapper<std::string> = s;
+    d := 2.5;
+    rd: std::reference_wrapper<double> = d;
+    std::cout << "(rb)$ (rs)$ (rd:.2f)$ (rs:>6)$ (t)$ (s)$ (d)$\n";
+    p: point = ();
+    std::cout << "(p)$ [(p:>10)$] [(n:*^9)$] [(c:<7)$]\n";
+    op: std::optional<int> = 4;
+    e: std::optional<int> = ();
+    std::cout << "[(op:>3)$] [(e:>8)$]\n";
+    pr: std::pair<int, std::string> = (1, "a");
+    tu: std::tuple<int, char, std::string> = (2, 'b', "c");
+    std::cout << "(pr)$ [(pr:>10)$] (tu)$ [(tu:<15)$]\n";
+    c8: char8_t = u8'a';
+    w: wchar_t = L'\u00e9';
+    c16: char16_t = u'\u20ac';
+    c32: char32_t = U'\U0001F600';
+    std::cout << "(c8)$ (w)$ (c16)$ (c32)$ [(c16:>3)$]\n";
+    std::cout << (c8 as std::string) << " " << (c16 as std::string) << "\n";
+    bo: both = ();
+    lv := level::high;
+    by := std::byte(42);
+    sh := shade::dark;
+    std::cout << "(bo)$ [(bo:>10)$] (lv)$ [(lv:>4)$] (lv:x)$ (by)$ (by:#04x)$ [(sh:>5)$]\n";
+    bg: bag = ();
+    sr: streamed_range = ();
+    std::cout << "(bg)$ [(bg:>9)$] (sr)$ [(sr:>9)$] (bg.items)$\n";
+    o: opaque = ();
+    dp: derived_point = ();
+    std::cout << "(o)$\n(dp)$\n(dp.to_string())$\n";
+}

@@ -1,0 +1,62 @@
+// Source: namespaces.md and declarations.md "Namespace aliases". The
+// translator's own decisions find names through namespaces as Cpp1 lookup
+// does: a namespace named like the one enclosing it, an `inout` callee or a
+// function that does not return named through a using-declaration, a
+// using-directive or a namespace alias, a reference alias of a namespace
+// (so a `copy` parameter of that type is forwarded, not moved), a user
+// function named like `std::exit`, which returns, a using-directive before
+// the namespace alias it names, and the UFCS function object of the
+// namespace that holds a call outside a function body, one of an anonymous
+// namespace apart from that of the namespace enclosing it, which finds its
+// names. Upstream: rejects the using-declarations and directives of later
+// declarations, and moves a `copy` parameter of a reference alias.
+N: namespace = {
+    x: int = 1;
+    N: namespace = {
+        x: int = 2;
+        h: () -> int = x + N::x * 10 + ::N::x * 100;
+    }
+    y: int = N::x;
+}
+A: namespace = {
+    grow: (inout s: std::string) = { s += "!"; }
+    R: type == cpp1_ref<std::string>;
+}
+take: (copy s: std::string) -> std::string = s + "?";
+C: namespace = {
+    using A::grow;
+    AA: namespace == A;
+    grown: () -> std::string = {
+        s: std::string = "c";
+        grow(s);
+        return s;
+    }
+    kept: (copy s: AA::R) -> std::string = take(s);
+    dbl: (x: int) -> int = x * 2;
+    twice: int = (3).dbl();
+    _: namespace = {
+        dbl: (x: double) -> int = -1;
+        hidden: int = (3).dbl();
+    }
+}
+D: namespace = {
+    exit: (code: int) = { std::cout << "D::exit " << code << " "; }
+    after: (copy s: std::string) -> std::string = {
+        r := take(s);
+        exit(1);
+        return r + s;
+    }
+    using S::_;
+    S: namespace == std;
+    sign: (b: bool) -> int = {
+        if b { return 1; }
+        abort();
+    }
+}
+main: () = {
+    std::cout << N::y << " " << N::N::h() << "\n";
+    std::cout << C::grown() << " " << C::twice << " " << C::hidden << "\n";
+    s: std::string = "kept";
+    std::cout << C::kept(s) << " " << s << "\n";
+    std::cout << D::after("abc") << " " << D::sign(true) << "\n";
+}

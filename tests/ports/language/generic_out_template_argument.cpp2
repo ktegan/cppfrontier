@@ -1,0 +1,41 @@
+// Source: functions.md "Parameters" (`out`) and LANGUAGE.md "Deduced
+// defaults": a generic `out` parameter takes the caller's
+// `cpp2::impl::out<T>` with an invented `T`, so an explicit template argument
+// gives the value type, with or without a later parameter that has a default,
+// in a member, a type template, a constructor and through a deduced pointee.
+// Upstream takes `auto x_`, which `f<int>` makes an `int`.
+#include <iostream>
+fill: (out x: _) = { x = 42; }
+fill2: (out x: _ is std::integral, y := 2) = { x = y; }
+point: (out p: *_, v: *int) = { p = v; }
+narrow: (out x: _ is std::integral) = { x = 1u; }
+narrow: (out x: _ is std::signed_integral) = { x = -1; }
+S: type = {
+    public m: int = 0;
+    operator=: (out this, out x: _) = { x = 7; }
+    get: (this, out r: _) = { r = m + 3; }
+}
+T: <V> type = {
+    set: (out r: _ is std::integral, y: V = 1) = { r = y; }
+}
+main: () = {
+    a: long;
+    fill<long>(out a);
+    b: int;
+    fill2<int>(out b);
+    v := 5;
+    q: *int;
+    point<int>(out q, v&);
+    c: u32;
+    narrow(out c);
+    d: int;
+    narrow(out d);
+    e: int;
+    s: S = (out e);
+    f: int;
+    s.get<int>(out f);
+    g: long;
+    T<int>::set<long>(out g);
+    std::cout << a << " " << b << " " << q* << " " << c << " " << d << " " << e << " "
+              << f << " " << g << "\n";
+}

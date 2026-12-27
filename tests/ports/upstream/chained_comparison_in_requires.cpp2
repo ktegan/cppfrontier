@@ -1,0 +1,10 @@
+// cppfrontier: a chained comparison in a `requires` clause repeats its middle
+//   operand.
+// upstream: emits a lambda in the declaration and in the definition, which declare
+//   two templates.
+// upstream-cpp1-error: is ambiguous
+#include <iostream>
+
+small: <N: int> () -> int requires (0 < N < 5) = N;
+
+main: () = { std::cout << small<3>() << "\n"; }

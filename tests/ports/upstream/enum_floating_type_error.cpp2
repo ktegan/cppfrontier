@@ -1,0 +1,7 @@
+// cppfrontier: rejects an underlying type that is not an integer type.
+// upstream: accepts it, here with no use that fails.
+// expect-error: the underlying type of an @enum must be an integer type, not 'double'
+// upstream-output: b
+#include <iostream>
+E: @enum<double> type = { a; b; }
+main: () = { std::cout << E::b.to_string() << "\n"; }

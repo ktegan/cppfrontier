@@ -1,0 +1,12 @@
+// cppfrontier: rejects an alternative with the pattern of an earlier one, which is never
+//   chosen.
+// upstream: prints 1. It emits both.
+// expect-error: this alternative's pattern is an earlier alternative's
+// upstream-output: 1
+#include <iostream>
+
+f: (x: int) -> int = { return inspect x -> int { is int = 1; is int = 2; is _ = 3; }; }
+
+main: () = {
+    std::cout << f(5) << "\n";
+}

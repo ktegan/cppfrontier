@@ -1,0 +1,32 @@
+// Source: expressions.md "Captures": a capture is a copy its function
+// expression holds, not a constant, so a template argument in the body, of
+// a type or of an expression, and a `==` local's value cannot read it; the
+// operand of `sizeof` or `decltype` can, and a `==` constant of the
+// enclosing function is named without `$`. Upstream emits the capture,
+// which Cpp1 rejects as "'__closure' is not a constant expression".
+// expect-error: (20,28): error: 'x$' is a copy that the function expression holds, not a constant, so a template argument or a '==' value cannot read it - name a '==' constant without '$'
+// expect-error: (21,19): error: 'n$' is a copy that the function expression holds
+// expect-error: (22,23): error: 'n$' is a copy that the function expression holds
+// expect-error: (23,40): error: 'x$' is a copy that the function expression holds
+// expect-error: (30,32): error: 'n$' is a copy that the function expression holds
+#include <array>
+#include <iostream>
+#include <tuple>
+#include <vector>
+main: () = {
+    x: i32 == 2;
+    n: int = 1;
+    f := :() = {
+        a: std::array<int, x$> = ();
+        k: int == n$;
+        b := std::get<n$>(std::tuple(1, 2));
+        c: std::vector<std::array<int, x$>> = ();
+        d: std::array<int, sizeof(n$)> = ();
+        e: std::vector<decltype(n$)> = ();
+        g: std::array<int, x> = ();
+        std::cout << a.size() + c.size() + d.size() + e.size() + g.size() << k << b;
+    };
+    f();
+    h := :() -> int = std::get<n$>(std::tuple(1, 2));
+    _ = h();
+}

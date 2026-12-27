@@ -1,0 +1,33 @@
+// Source: LANGUAGE.md "Returns": a `-> forward` return through a local pointer
+// that an assignment points into a local of the function is an error, also
+// when only one path makes it. Upstream returns a dangling reference.
+// errors-from: clang
+// expect-error: (15,5): error: the returned reference refers into x, which ends with the function
+// expect-error: (22,5): error: the returned reference refers into x, which ends with the function
+// expect-error: (30,5): error: the returned reference refers into v, which ends with the function
+#include <vector>
+
+declared: (inout y: int, b: bool) -> forward int = {
+    x := 1;
+    p := y&;
+    if b { p = x&; }
+    y++;
+    return p*;
+}
+deduced: (inout y: int, b: bool) -> forward _ = {
+    x := 1;
+    p := y&;
+    if b { p = x&; }
+    y++;
+    return p*;
+}
+element: () -> forward int = {
+    v: std::vector<int> = (1, 2);
+    p: *int;
+    p = v[1]&;
+    p* = 3;
+    v[0] = 1;
+    return p*;
+}
+
+main: () = { }

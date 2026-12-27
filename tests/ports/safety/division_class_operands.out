@@ -1,0 +1,10 @@
+10 / atomic: integer division by zero attempt detected
+atomic % 0: integer division by zero attempt detected
+10 / reference: integer division by zero attempt detected
+10 / enum: integer division by zero attempt detected
+seconds / seconds: integer division by zero attempt detected
+seconds / int: integer division by zero attempt detected
+1.0 / atomic: inf
+10 / atomic 5: 2
+v[enum]: out of bounds access attempt detected - attempted access at index 2, [min,max] range is [0,1]
+v[atomic]: 2

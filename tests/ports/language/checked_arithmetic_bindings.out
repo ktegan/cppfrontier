@@ -1,0 +1,5 @@
+42 42 42
+violation: integer addition overflow
+violation: integer multiplication overflow
+violation: integer subtraction overflow
+0

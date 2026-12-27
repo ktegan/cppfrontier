@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "Comparisons": a message spells a capture as written,
+// `u$`, not as the lambda's member `_0`, and a word after a closing bracket
+// apart from it.
+// errors-from: clang
+// expect-error: (10,24): error: 'u$ < i$' is a mixed signed/unsigned comparison
+// expect-error: (11,24): error: comparing the pointer 'p$' with a string literal compares addresses - write 'std::string_view(p$)' to compare the text with "abc"
+// expect-error: (12,24): error: '(i$ as unsigned) < i$' is a mixed signed/unsigned comparison
+main: () = {
+    u: unsigned = 3u; i: int = -1; p: *const char = "x";
+    f := :() -> bool = u$ < i$;
+    g := :() -> bool = p$ == "abc";
+    h := :() -> bool = (i$ as unsigned) < i$;
+}

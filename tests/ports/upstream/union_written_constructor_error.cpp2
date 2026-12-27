@@ -1,0 +1,6 @@
+// cppfrontier: rejects a default constructor in a `@union`, which generates its own.
+// upstream: emits both.
+// expect-error: a union generates its default, copy and move constructors
+// upstream-cpp1-error: cannot be overloaded with
+U: @union type = { a: int; operator=: (out this) = { } }
+main: () = { }

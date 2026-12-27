@@ -1,0 +1,12 @@
+// cppfrontier: rejects an operand of a fold that is itself a binary expression without
+//   parentheses.
+// upstream: prints 1. It emits the comparison as a call, which Cpp1 can fold.
+// expect-error: each operand of a fold is a prefix expression
+// upstream-output: 1
+#include <iostream>
+
+positive: (xs...: int) -> bool = (xs > 0 && ...);
+
+main: () = {
+    std::cout << positive(1, 2) << "\n";
+}

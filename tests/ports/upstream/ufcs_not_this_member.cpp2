@@ -1,0 +1,19 @@
+// cppfrontier: prints `free 5`: a UFCS call `x.f()` in a member function calls
+//   the free function `f` that it calls everywhere else, and a member
+//   function of the enclosing type is written `this.f(x)`.
+// upstream: prints `member 5`: Cpp1 lookup of `f` finds the member of the
+//   enclosing type.
+// upstream-output: member 5
+#include <iostream>
+describe: (n: int) = std::cout << "free (n)$\n";
+box: type = {
+    describe: (this, n: int) = std::cout << "member (n)$\n";
+    run: (this) = {
+        n := 5;
+        n.describe();
+    }
+}
+main: () = {
+    b: box = ();
+    b.run();
+}

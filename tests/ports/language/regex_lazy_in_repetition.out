@@ -1,0 +1,6 @@
+plus: 0-2
+plus twice: 0-3
+bounded: 0-3
+alternative: 0-3
+optional: 0-3
+sequence: 0-5

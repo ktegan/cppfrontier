@@ -1,0 +1,15 @@
+// cppfrontier: prints `end`. A range whose last is before its first is empty.
+// upstream: counts up from 5 and never meets the last.
+// upstream-output: 5
+// upstream-output: 6
+// upstream-output: 7
+// upstream-output: 8
+// upstream-output: end
+#include <iostream>
+main: () = {
+    for 5 ..< 2 do (i) {
+        std::cout << i << "\n";
+        if i > 7 { break; }
+    }
+    std::cout << "end\n";
+}

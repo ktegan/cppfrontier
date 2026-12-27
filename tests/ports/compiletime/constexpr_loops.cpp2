@@ -1,0 +1,40 @@
+// Source: functions.md "Loops" and "Loop names, break, and continue", in
+// `==` functions evaluated at compile time. A `break` or `continue` naming
+// the innermost loop is a Cpp1 `break` or `continue`, so it is a constant
+// expression, where upstream emits a `goto`, which is not. Exercises a
+// labeled `while ... next`, a range `for` with a `next` clause left by a
+// labeled `break`, and a `do ... next ... while`.
+#include <iostream>
+
+sum_odd: (n: int) -> int == {
+    r := 0;
+    (copy i := 0)
+    lp: while i < n next i++ {
+        if i % 2 == 0 { continue lp; }
+        r += i;
+    }
+    return r;
+}
+
+first_over: (limit: int) -> int == {
+    r := 0;
+    steps := 0;
+    lp: for 1 ..= 10 next steps++ do (i) {
+        if i * i > limit { r = i * 100 + steps; break lp; }
+    }
+    return r;
+}
+
+triangle: (n: int) -> int == {
+    r := 0;
+    (copy i := 0) do { r += i; } next i++ while i <= n;
+    return r;
+}
+
+main: () = {
+    static_assert(sum_odd(6) == 9);
+    static_assert(first_over(20) == 504);
+    static_assert(triangle(4) == 10);
+    x: int == sum_odd(10);
+    std::cout << x << " " << first_over(50) << " " << triangle(5) << "\n";
+}

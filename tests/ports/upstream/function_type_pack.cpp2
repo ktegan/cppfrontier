@@ -1,0 +1,16 @@
+// cppfrontier: a function type may have a pack parameter, `std::function<int(Ts
+//   const& ...)>`.
+// upstream: emits `auto const&...` for it, which names no pack.
+// upstream-cpp1-error: contains no parameter packs
+#include <functional>
+#include <iostream>
+
+make: <Ts...> (_: std::tuple<Ts...>) -> _ = {
+    f: std::function<(xs...: Ts) -> int> = :(x: int, y: int) -> int = x + y;
+    return f;
+}
+
+main: () = {
+    f := make(std::tuple<int, int>());
+    std::cout << f(1, 2) << "\n";
+}

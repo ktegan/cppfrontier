@@ -1,0 +1,44 @@
+// Source: expressions.md "inspect": an alternative's value is used as if
+// written `:Type = alternative;`. A result type or typed value that is a Cpp1
+// reference, `cpp1_ref<T>`, `cpp1_rvalue_ref<T>` or an alias of one, or a
+// type parameter that a `forward` parameter deduces, binds the object the
+// value names, `cpp2::impl::braced<T>(x)`; `T{x}`, which
+// upstream emits for a typed value, does not compile in GCC for an lvalue
+// reference and binds a copy for an rvalue reference.
+#include <iostream>
+#include <string>
+#include <variant>
+B: @polymorphic_base type = { public n: int = 1; }
+D: type = { this: B = (); }
+RB: type == cpp1_ref<B>;
+pick: (inout a: int, inout b: int, w: int) -> forward int = {
+    return inspect w -> cpp1_ref<int> { is 1 = a; is _ = b; };
+}
+held: (inout v: std::variant<int, std::string>) -> forward std::string = {
+    return inspect v -> cpp1_ref<std::string> { is std::string = v as std::string; is _ = v as std::string; };
+}
+stolen: (inout a: int) -> int = {
+    r: cpp1_rvalue_ref<int> = inspect a -> cpp1_rvalue_ref<int> { is _ = (move a); };
+    r = 7;
+    return a;
+}
+same: <T> (forward x: T) -> T = inspect x -> T { is _ = x; };
+typed: <T> (forward x: T) -> T = :T = x;
+main: () = {
+    a := 1;
+    b := 2;
+    pick(a, b, 1) = 10;
+    pick(a, b, 2) = 20;
+    v: std::variant<int, std::string> = std::string("x");
+    held(v) = "changed";
+    d: D = ();
+    base: cpp1_ref<B> = inspect a -> RB { is _ = d; };
+    base.n = 9;
+    (:cpp1_ref<int> = b) = 30;
+    c := 0;
+    same(c) = 40;
+    std::cout << c << same(41) << " ";
+    typed(c) = 50;
+    std::cout << c << typed(51) << " ";
+    std::cout << a << " " << b << " " << (v as std::string) << " " << d.n << " " << stolen(a) << "\n";
+}

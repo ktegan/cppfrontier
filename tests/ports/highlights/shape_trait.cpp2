@@ -1,0 +1,46 @@
+#include <format>
+#include <iostream>
+#include <string>
+#include <vector>
+
+Shape: @trait type = {
+    area: (this) -> double;
+    name: (this) -> std::string;
+    describe: (this) -> std::string = std::format("{} of area {}", name(), area());
+}
+
+Square: @impl<Shape> @struct type = {
+    side: double;
+    area: (this) -> double = side * side;
+    name: (this) -> std::string = "square";
+}
+
+// A type you did not write can implement your trait.
+Shape_for_vector: @impl<Shape, std::vector<Square>> type = {
+    area: (v: std::vector<Square>) -> double = {
+        total: double = 0.0;
+        for v do (s) { total += s.area(); }
+        return total;
+    }
+    name: (v: std::vector<Square>) -> std::string = "group";
+}
+
+// Generic: one copy per type, no run-time cost.
+print_larger: <T: Shape, U: Shape> (a: T, b: U) = {
+    if a.area() > b.area() { std::cout << a.describe() << "\n"; }
+    else { std::cout << b.describe() << "\n"; }
+}
+
+// Dynamic: one function, the type chosen at run time.
+print_any: (s: dyn_Shape) = { std::cout << "any " << s.describe() << "\n"; }
+
+main: () = {
+    one: Square = (3.0);
+    group: std::vector<Square> = (Square(2.0), Square(4.0));
+    print_larger(one, group);
+    print_any(one);
+    print_any(group);
+}
+
+// The example of docs/highlights/traits.md, whose line numbers the messages have.
+// flags: -experiment=trait

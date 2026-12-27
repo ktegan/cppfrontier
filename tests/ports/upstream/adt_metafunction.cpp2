@@ -1,0 +1,19 @@
+// cppfrontier: `@adt` declares a sum type whose cases have fields, and an
+// `inspect` that names every case needs no `is _`.
+// upstream: has no such metafunction.
+// upstream-error: unrecognized metafunction name: adt
+#include <iostream>
+
+Shape: @adt type = {
+    Square: (side: int);
+    Rect:   (width: int, height: int);
+}
+
+area: (s: Shape) -> int = inspect s -> int {
+    is Shape::Square(a) = a * a;
+    is Shape::Rect(w, h) = w * h;
+};
+
+main: () = {
+    std::cout << area(Shape::Square(3)) << " " << area(Shape::Rect(2, 5)) << "\n";
+}

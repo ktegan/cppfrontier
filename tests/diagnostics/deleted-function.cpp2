@@ -1,0 +1,6 @@
+// expect-error: 4:10 [deleted-copy]
+main: () = {
+    a := std::make_unique<int>(1);
+    b := a;
+    std::cout << a* << b*;
+}

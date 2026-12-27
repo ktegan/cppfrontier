@@ -1,0 +1,25 @@
+// Source: hello-world.md "Order-independent by default": a function's
+// declaration evaluates the operators its signature applies, in a default
+// argument (`total`, `scaled`), a `decltype` return type (`add`) or a
+// parameter's type (`same`), so it follows the declarations of the later
+// operator functions they may call, here free operators of a later type; a
+// type whose member function's signature applies one (`till`) follows them too.
+// Upstream emits the declarations before the operators, and its output does
+// not compile.
+total: (a: money = money(1) + money(2)) -> int = a.cents;
+scaled: (n: int = (money(3) * 2).cents) -> int = n;
+add: (a: money, b: money) -> decltype(a + b) = a + b;
+same: (a: money, b: decltype(a * 3)) -> bool = a == b;
+till: type = {
+    open: (this, a: money = money(2) * 5) -> decltype(a + a) = a + a;
+}
+money: @value type = {
+    public cents: int = 0;
+    operator=: (out this, c: int) = { cents = c; }
+}
+operator+: (a: money, b: money) -> money = money(a.cents + b.cents);
+operator*: (a: money, k: int) -> money = money(a.cents * k);
+main: () = {
+    std::cout << total() << " " << scaled() << " " << add(money(4), money(5)).cents << " "
+              << same(money(1), money(3)) << " " << till().open().cents << "\n";
+}

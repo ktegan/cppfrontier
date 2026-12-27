@@ -1,0 +1,13 @@
+// cppfrontier: the type of an unnamed object marks dependent names, `typename
+//   C::size_type{}`.
+// upstream: emits `C::size_type{}`, where Cpp1 takes the name as a value.
+// upstream-cpp1-error: is parsed as a non-type
+#include <iostream>
+#include <string>
+
+zero: <C> (_: C) -> _ = :C::size_type = ();
+
+main: () = {
+    s: std::string = "ab";
+    std::cout << zero(s) << "\n";
+}

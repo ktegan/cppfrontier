@@ -1,0 +1,41 @@
+// Source: metafunctions.md "union" and types.md "operator=": a copy or move
+// assignment sets the object to the value of 'that', so assigning a union
+// that holds no alternative destroys the alternative the target holds and
+// leaves it empty, as a copy or move construction from it would.
+#include <iostream>
+
+live: int = 0;
+
+tracked: type = {
+    public id: int = 0;
+    operator=: (out this, x: int) = { id = x; live++; }
+    operator=: (out this, that) = { id = that.id; live++; }
+    operator=: (inout this, that) = { id = that.id; }
+    operator=: (move this) = { live--; }
+}
+
+U: @union type = {
+    n: int;
+    t: tracked;
+}
+
+main: () = {
+    {
+        u: U = ();
+        u.set_t(1);
+        empty: U = ();
+        u = empty;
+        std::cout << live << u.is_t() << u.is_n() << "\n";
+        u.set_t(2);
+        u = U();
+        std::cout << live << u.is_t() << u.is_n() << "\n";
+        u.set_t(3);
+        u = u;
+        std::cout << live << u.is_t() << u.t().id << "\n";
+        v: U = ();
+        v.set_t(4);
+        u = v;
+        std::cout << live << u.is_t() << u.t().id << "\n";
+    }
+    std::cout << live << "\n";
+}

@@ -1,0 +1,31 @@
+// Source: written for cppfrontier. The translator's rules for undefined
+// behavior that Cpp2 spells: a shift by an integer literal that is negative
+// or not less than the width of the left operand's promoted type
+// (`shift-count`), and a call of a pure virtual function on `this` in a
+// constructor or destructor (`pure-virtual-call`). Clang's own warnings of
+// the same expressions are dropped; the others stay warnings.
+// errors-from: clang
+// expect-error: (17,33): error: 'x << 40' shifts a 32-bit value by its width or more
+// expect-error: (18,34): error: 'x >> -1' shifts a 32-bit value by a negative count
+// expect-error: (22,11): error: 'c <<= 32' shifts a 32-bit value by its width or more
+// expect-error: (28,44): error: 'f()' calls the pure virtual function 'B::f' in a constructor
+// expect-error: (29,53): error: 'this.f()' calls the pure virtual function 'B::f' in a destructor
+// expect-warning: (21,7): warning: shift count >= width of type
+#include <iostream>
+in_range: (x: int) -> int = x << 31;
+wide: (x: i64) -> i64 = x << 40;
+shifted: (x: int) -> int = x << 40;
+negative: (x: int) -> int = x >> -1;
+compound: (copy c: u8) -> u8 = {
+    // Promoted to `int`, so 9 is in range; Clang measures it against 8 bits.
+    c <<= 9;
+    c <<= 32;
+    return c;
+}
+B: @polymorphic_base type = {
+    f: (virtual this) -> int;
+    g: (this) -> int = f();
+    operator=: (out this) = { std::cout << f(); }
+    operator=: (virtual move this) = { std::cout << this.f(); }
+}
+main: () -> int = in_range(1) + int(wide(1)) + shifted(1) + negative(1) + compound(1);

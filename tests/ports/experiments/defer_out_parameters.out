@@ -1,0 +1,11 @@
+make deferred
+a deferred
+make deferred
+drop deferred
+caught fail
+make again
+b again
+body
+7 7 4
+drop again
+drop deferred

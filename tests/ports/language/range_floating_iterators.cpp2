@@ -1,0 +1,25 @@
+// Source: expressions.md "..< and ..=": a floating-point range holds each
+// `first + i` before its last, and its iterators count those elements, so
+// they step back from its end to its back, their difference is its size, and
+// a container built from them holds each element. `..=` holds each one at
+// most its last, the size is exact where `last - first` rounds up across an
+// integer (2.7 - 1.7), and a const range iterates. Upstream's iterator steps
+// until it equals the last, so `0.5 ..< 3.0` never ends.
+main: () = {
+    r := 0.5 ..< 3.0;
+    std::cout << r.size() << " " << r.back() << " " << (r.end() - r.begin()) << "|";
+    for r | std::views::reverse do (d) std::cout << d << " ";
+    v: std::vector<double> = (r.begin(), r.end());
+    std::cout << "|" << v.size() << " " << v.back() << " " << r[1] << "|";
+    it := r.end();
+    it--;
+    std::cout << it* << " " << (r.begin() + 2)* << " " << r.begin()[1] << "|";
+    for 1.0 ..= 3.0 do (d) std::cout << d << " ";
+    std::cout << (2.0 ..< 2.0).empty() << "|";
+    for 0.5 ..= 2.7 do (d) std::cout << d << " ";
+    for 1.7 ..< 2.7 do (d) std::cout << d << " ";
+    std::cout << (0.5 ..= 0.5).size() << (1.0f ..= 3.0f).size() << "|";
+    c: const _ = 0.5 ..< 2.0;
+    for c do (d) std::cout << d << " ";
+    std::cout << (0.5 ..< 3.0).sum() << "\n";
+}

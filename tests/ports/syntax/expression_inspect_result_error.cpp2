@@ -1,0 +1,8 @@
+// Source: expressions.md "inspect": an inspect in a capture needs a result
+// type as any other does.
+// expect-error: (6,28): error: an inspect expression must have an explicit '-> result_type'
+main: () = {
+    x := 2;
+    n := :() -> int = (1 + inspect x { is _ = 10; })$;
+    std::cout << n() << "\n";
+}

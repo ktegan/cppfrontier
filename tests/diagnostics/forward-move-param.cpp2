@@ -1,0 +1,5 @@
+// expect-error: 2:44 [static-assertion]
+pass: (move s: std::string) -> forward _ = s;
+main: () = {
+    std::cout << pass("x");
+}

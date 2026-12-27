@@ -1,0 +1,15 @@
+// cppfrontier: the head of a member template defined out of line precedes the
+//   class's name, so it holds the value of the class's alias, `template<T N>`.
+// upstream: emits `template<count N>` there, where `count` is not in scope.
+// upstream-cpp1-error: has not been declared
+#include <iostream>
+
+box: <T> type = {
+    count: type == T;
+    at: <N: count> (this) -> int = N;
+}
+
+main: () = {
+    b: box<int> = ();
+    std::cout << b.at<3>() << "\n";
+}

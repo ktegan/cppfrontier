@@ -1,0 +1,13 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2. A function whose result type is
+// deduced and that a later Cpp1 line names is defined where it appears, as a
+// constexpr function is, so that line can call it.
+#include <iostream>
+twice: (x: int) -> _ = x * 2;
+auto use_twice = twice(4);
+N: namespace = {
+    next: (x) = x + 1;
+    plus_plain: () -> _ = plain() + 1;
+}
+plain: () -> int = 3;
+inline int use_all() { return N::next(1) + N::plus_plain(); }
+main: () = std::cout << use_twice << " " << use_all() << "\n";

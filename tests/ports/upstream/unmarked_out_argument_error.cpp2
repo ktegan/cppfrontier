@@ -1,0 +1,13 @@
+// cppfrontier: rejects an argument for an `out` parameter without `out`, which
+//   the caller writes to see that the call sets it.
+// upstream: accepts it, and emits a conversion of `a` to
+//   `cpp2::impl::out<int>`, which does not exist.
+// expect-error: 'a' is passed to the 'out' parameter 'x', which sets it - write 'out a'
+// upstream-cpp1-error: invalid conversion from
+#include <iostream>
+set: (out x: int) = { x = 4; }
+main: () = {
+    a: int = 1;
+    set(a);
+    std::cout << a << "\n";
+}

@@ -1,0 +1,41 @@
+// Source: written for cppfrontier. @autodiff in forward and Taylor mode of
+// calls with `out` and `move` arguments, `sq(out y, x)` and `id(move z)`: the
+// derivative call passes each derivative the same way, `out y, out y_d`, and
+// a local declared without a value is initialized before its derivative, in
+// the order they are declared, also when an assignment gives it its first
+// value. The derivatives are checked against central finite differences,
+// and the Taylor ones against the exact values. Upstream cppfront generates
+// `-> ()` for `sq`, which it rejects.
+#include <cmath>
+#include <iostream>
+
+fw: @autodiff type = {
+    sq: (out y: double, x: double) = { y = x * x; }
+    id: (move z: double) -> (r: double) = { r = z * z; }
+    f: (x: double) -> (r: double) = {
+        y: double;
+        sq(out y, x);
+        z: double;
+        sq(out z, y * x);
+        w: double;
+        w = sin(x);
+        r = z + y * w + id(move w);
+    }
+}
+taylor: @autodiff<"order=2"> type = {
+    sq: (out y: double, x: double) = { y = x * x; }
+    f: (x: double) -> (r: double) = {
+        y: double;
+        sq(out y, x);
+        r = y * x;
+    }
+}
+
+main: () = {
+    e := 1e-6;
+    for (0.7, 1.3) do (x) {
+        std::cout << "x = " << x << ": "
+                  << (std::abs(fw::f_d(x, 1.0).r_d - (fw::f(x + e) - fw::f(x - e)) / (2.0 * e)) < 1e-5)
+                  << ", taylor " << taylor::f_d(x, 1.0).r_d[2] / x << "\n";
+    }
+}

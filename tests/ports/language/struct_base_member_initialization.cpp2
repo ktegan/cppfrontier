@@ -1,0 +1,28 @@
+// Source: metafunctions.md "struct": a @struct with a base gets a
+// memberwise constructor, which initializes each member from its argument,
+// as upstream's `m = m_;` does, so a const member or one whose type has no
+// default constructor works, and the base is set from its initializer.
+B: @struct type = { k: int = 5; }
+NoDefault: @copyable type = {
+    public v: int;
+    operator=: (implicit out this, x: int) = { v = x; }
+}
+S: @struct type = {
+    this: B = (7);
+    a: NoDefault;
+    c: const std::string;
+    p: std::unique_ptr<int>;
+    a_: int = 3;
+}
+T: @struct <X> type = {
+    this: B = ();
+    x: const X;
+}
+main: () = {
+    s: S = (4, "c", std::make_unique<int>(9), 8);
+    std::cout << s.k << s.a.v << s.c << s.p* << s.a_ << "\n";
+    t: S = (move s);
+    std::cout << t.p* << t.c << "\n";
+    u: T<double> = (1.5);
+    std::cout << u.k << u.x << "\n";
+}

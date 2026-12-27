@@ -1,0 +1,23 @@
+duplicate accepted: false
+ran in 9 ticks
+t=0 orphan skipped
+  doomed attempt 1 failed: boom 1
+  doomed attempt 2 failed: boom 2
+t=2 doomed failed
+t=2 after_doom skipped
+t=3 fetch done
+t=4 index done
+  flaky attempt 1 failed: timeout #1
+  flaky attempt 2 failed: timeout #2
+t=7 flaky done
+t=8 parse done
+t=9 report done
+finish order: orphan doomed after_doom fetch index flaky parse report
+failures 3
+     fetch done     10
+     parse done     11
+     index done     12
+    report done     123
+     flaky done     7
+    doomed failed   -
+    orphan skipped  -

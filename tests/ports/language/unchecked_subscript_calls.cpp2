@@ -1,0 +1,34 @@
+// Source: safety.md "Subscript bounds" and cppfront options.md
+// "-no-subscript-checks".
+// cppfrontier: parenthesizes the first index of an unchecked subscript, and of one
+//   with several indexes, that begins with a UFCS call, a function expression or an
+//   inspect expression. Each lowers to a lambda, which cannot follow `[` directly,
+//   since `[[` begins an attribute.
+// upstream: writes the lambda directly after `[`.
+// flags: -no-subscript-checks
+// upstream-cpp1-error: shall only introduce an attribute
+#include <iostream>
+#include <map>
+#include <vector>
+
+grid: type = {
+    operator[]: (this, i: int, j: int) -> int = i * 10 + j;
+}
+
+holder: <T> type = {
+    v: std::vector<T> = (4, 5, 6);
+    last: (this) -> T = v[v.ssize() - 1];
+}
+
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    std::cout << v[v.ssize() - 1] << " " << v[:() -> int = 0;()] << "\n";
+    m: std::map<int, int> = ();
+    m[v.front()] = 5;
+    std::cout << m[v.front()] << "\n";
+    std::cout << v[inspect v.size() -> int { is 3 = 1; is _ = 0; }] << "\n";
+    g: grid = ();
+    std::cout << g[v.front(), v.back()] << " " << g[v[v.ssize() - 2], 7] << "\n";
+    h: holder<int> = ();
+    std::cout << h.last() << "\n";
+}

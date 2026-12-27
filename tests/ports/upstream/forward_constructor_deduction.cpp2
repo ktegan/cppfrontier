@@ -1,0 +1,18 @@
+// cppfrontier: declares a deduction guide for a constructor with a `forward x: T`
+//   parameter, so `T` is deduced from an lvalue too, and `s` is copied.
+// upstream: emits a constructor that takes `T&& x`, from which Cpp1 deduces `T` for
+//   an rvalue only.
+// upstream-cpp1-error: class template argument deduction failed
+#include <iostream>
+#include <string>
+
+box: <T> type = {
+    public v: T;
+    operator=: (out this, forward x: T) = { v = x; }
+}
+
+main: () = {
+    s: std::string = "ab";
+    b: box = (s);
+    std::cout << b.v << s << "\n";
+}

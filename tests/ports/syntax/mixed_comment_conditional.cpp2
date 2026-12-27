@@ -1,0 +1,20 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Conditional
+// regions": a conditional directive after a block comment that holds a `#`,
+// or that a comment line opened, is that directive, so `value` is defined in
+// the `#else` branch only, and the `#endif` closes the group.
+#include <iostream>
+#define LEVEL 3
+/* issue #1 */ #ifdef NOT_DEFINED_ANYWHERE
+value: () -> int = 1;
+/* see #else
+   below */ #else
+value: () -> int = 2;
+/* # */ #endif
+#if LEVEL > 2 /* comment #2 */
+level: () -> int = 30;
+/* #endif */ #elif LEVEL > 1
+level: () -> int = 20;
+#endif
+main: () = {
+    std::cout << value() << " " << level() << "\n";
+}

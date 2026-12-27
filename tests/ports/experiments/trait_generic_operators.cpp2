@@ -1,0 +1,44 @@
+// Experiment trait: traits as Rust's 'Add<Rhs>' and an observer, implemented for
+// pairs of types, with bounds that name their own or a later parameter.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+Show: @trait type = { show: (this) -> std::string; }
+Si: @impl<Show, int> type = { show: (i: int) -> std::string = "(i)$"; }
+Add: @trait <Rhs> type = { Out: type; add: (this, r: Rhs) -> Out; }
+V: @struct type = { x: int = 0; }
+Avv: @impl<Add<V>, V> type = { Out: type == V; add: (a: V, b: V) -> V = V(a.x + b.x); }
+Avi: @impl<Add<int>, V> type = { Out: type == int; add: (a: V, b: int) -> int = a.x + b; }
+Aiv: @impl<Add<V>, int> type = { Out: type == V; add: (a: int, b: V) -> V = V(a + b.x); }
+sum: <A: Add<B>, B> (a: A, b: B) -> A::Out = a.add(b);
+same: <A: Add<A>> (a: A, b: A) -> A::Out = a.add(b);
+chain: <A: Add<A>> (a: A, b: A) requires Show<A::Out> = { std::cout << a.add(b).show(); }
+Observer: @trait <E> type = { notify: (inout this, e: E); }
+Log: @struct @impl<Observer<int>> @impl<Observer<std::string>> type = {
+    s: std::string = "";
+    notify: (inout this, e: int) = { s += "(e)$"; }
+    notify: (inout this, e: std::string) = { s += e; }
+}
+Subject: <E> type = {
+    obs: std::vector<dyn_Observer<E>> = ();
+    operator=: (out this) = { }
+    add: (inout this, copy o: dyn_Observer<E>) = { obs.push_back(o); }
+    fire: (inout this, e: E) = { for obs do (inout o) { o.notify(e); } }
+}
+Echo: @struct @impl<Observer<int>> type = { notify: (inout this, e: int) = { std::cout << "echo (e)$\n"; } }
+main: () = {
+    a: V = (1); b: V = (2);
+    std::cout << sum(a, b).x << sum(a, 5) << sum(3, b).x << same(a, b).x << a.add(4) << a.add(b).x << 7.add(b).x << "\n";
+    l: Log = ();
+    l.notify(1); l.notify(std::string("two"));
+    std::cout << l.s << "\n";
+    s: Subject<int> = ();
+    s.add(Echo()); s.add(Log());
+    s.fire(42);
+    _ = s;
+}

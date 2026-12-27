@@ -1,0 +1,42 @@
+// The second translation unit of shape_scene.cpp2: builds the scene.
+#include "shape_scene.h2"
+
+scene: namespace = {
+
+created: i32 = 0;
+
+// A solid only this unit knows.
+cylinder: type = {
+    this: geo::solid = ();
+    r: double;
+    h: double;
+    operator=: (out this, radius: double, height: double) = {
+        r = radius;
+        h = height;
+    }
+    volume: (override this) -> double = geo::pi * r * r * h;
+    label: (override this) -> std::string = "cylinder";
+}
+
+make: (scale: double) -> std::vector<geo::any_shape> = {
+    out: std::vector<geo::any_shape> = ();
+    add := :(s: geo::any_shape) = {
+        out&$*.push_back(s);
+        created++;
+    };
+    add(geo::circle(scale));
+    add(geo::rect(3.0 * scale, 4.0 * scale));
+    add(geo::polygon(:std::vector<std::pair<double, double>> = ((0.0, 0.0), (4.0 * scale, 0.0), (4.0 * scale, 3.0 * scale))));
+    return out;
+}
+
+solids: () -> std::vector<std::unique_ptr<geo::solid>> = {
+    out: std::vector<std::unique_ptr<geo::solid>> = ();
+    out.push_back(std::make_unique<geo::cube>(2.0));
+    out.push_back(std::make_unique<geo::sphere>(1.0));
+    out.push_back(std::make_unique<cylinder>(1.0, 2.0));
+    created += 3;
+    return out;
+}
+
+}

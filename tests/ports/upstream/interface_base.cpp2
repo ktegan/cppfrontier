@@ -1,0 +1,13 @@
+// cppfrontier: prints 12. An `@interface` may have a base.
+// upstream: counts the base as a data object.
+// upstream-error: interfaces may not contain data objects
+#include <iostream>
+A: @interface type = { f: (this) -> int; }
+B: @interface type = { this: A; g: (this) -> int; }
+C: type = {
+    this: B = ();
+    operator=: (out this) = { }
+    f: (override this) -> int = 1;
+    g: (override this) -> int = 2;
+}
+main: () = { c: C = (); std::cout << c.f() << c.g() << "\n"; }

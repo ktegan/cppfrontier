@@ -1,0 +1,12 @@
+// cppfrontier: rejects a `return` on a path where the named return value is not
+//   initialized.
+// upstream: ignores `return` in its initialization analysis, and the program reads
+//   the uninitialized value.
+// expect-error: r must be initialized before 'return'
+// upstream-failure: Contract violation
+#include <iostream>
+f: (c: bool) -> (r: int) = {
+    if c { return; }
+    r = 2;
+}
+main: () = { std::cout << f(true) << "\n"; }

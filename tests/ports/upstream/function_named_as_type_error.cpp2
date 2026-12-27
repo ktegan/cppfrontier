@@ -1,0 +1,13 @@
+// cppfrontier: rejects a function's name as a declared type; the member `point` hides the
+//   type `point` in `X`.
+// upstream: emits it, which does not compile.
+// expect-error: 'point' names a function, not a type
+// upstream-cpp1-error: point
+// upstream-cpp1-error: does not name a type
+point: @struct type = { x: int = 1; }
+X: type = {
+    at: (this) -> point = point();
+    point: (this) -> int = 2;
+}
+
+main: () = { }

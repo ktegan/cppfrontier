@@ -1,0 +1,31 @@
+// Experiment trait: a trait that constructs the types implementing it, and
+// collections of them.
+// flags: -experiment=trait
+Animal: @trait type = {
+    make: (name: std::string) -> Self;
+    name: (this) -> std::string;
+    noise: (this) -> std::string;
+    talk: (this) -> std::string = name() + " says " + noise();
+    pack: (names: std::vector<std::string>) -> std::vector<Self> = {
+        r: std::vector<Self> = ();
+        for names do (n) { r.push_back(make(n)); }
+        return r;
+    }
+}
+Sheep: @struct @impl<Animal> type = {
+    n: std::string = "";
+    naked: bool = false;
+    make: (name_: std::string) -> Sheep = Sheep(name_, false);
+    name: (this) -> std::string = n;
+    noise: (this) -> std::string = "baa";
+}
+Dog: @impl<Animal> type = {
+    n: std::string;
+    operator=: (out this, x: std::string) = { n = x; }
+    operator=: (out this, that) = { }
+    make: (x: std::string) -> Dog = Dog(x);
+    name: (this) -> std::string = n;
+    noise: (this) -> std::string = "woof";
+}
+chorus: <A: Animal> () = { for A::pack(:std::vector<std::string> = ("x", "y")) do (a) { std::cout << a.talk() << "; "; } }
+main: () = { chorus<Sheep>(); chorus<Dog>(); std::cout << Sheep::make("dolly").talk() << "\n"; }

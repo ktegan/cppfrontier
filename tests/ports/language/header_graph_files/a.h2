@@ -1,0 +1,4 @@
+// Includes `b.h2`, which includes this header back, a cycle.
+#include "common.h2"
+#include "b.h2"
+a_total: (c: g::counter) -> int = c.get() + b_offset();

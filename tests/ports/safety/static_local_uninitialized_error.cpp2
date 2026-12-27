@@ -1,0 +1,21 @@
+// Source: `static` locals (functions.md "static"): a static local is initialized
+// once, the first time its declaration runs, so it must have an initializer;
+// one set by a later assignment would be constructed again on each call.
+// Upstream accepts it and its second call fails deferred_init's contract check.
+// expect-error: static local 'count' must have an initializer, since it is initialized once, the first time its declaration runs
+// expect-error: static local 'name' must have an initializer
+next_id: () -> int = {
+    static count: int;
+    count = 0;
+    count++;
+    return count;
+}
+label: <T> () -> std::string = {
+    static name: std::string;
+    name = "label";
+    return name;
+}
+main: () = {
+    static ok: int = 1;
+    std::cout << next_id() << next_id() << label<int>() << ok << "\n";
+}

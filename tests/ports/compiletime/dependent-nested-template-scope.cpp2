@@ -1,0 +1,25 @@
+// Source: cppreference "Dependent names": a specialization of a member
+// template of a class template is a dependent scope, so `nest<int>::deep` in
+// `outer<T>` lowers with `typename` in a parameter, a return type, a data
+// member, a member alias and a local, and `nest<int>::make()` is a call
+// through it, also when `nest` is declared after them. Upstream emits no
+// `typename`, so the Cpp1 compiler rejects the declarations.
+outer: <T> type = {
+    take: (this, d: nest<int>::deep) -> int = d.d + x.d;
+    mk: (this) -> nest<int>::deep = ();
+    public x: nest<int>::deep = ();
+    deep_t: type == nest<int>::deep;
+    local: (this) -> int = {
+        y: nest<T>::deep = ();
+        z: deep_t = ();
+        return y.d + z.d + nest<int>::make();
+    }
+    nest: <U> type = {
+        deep: @value type = { public d: int = 4; }
+        make: () -> int = 9;
+    }
+}
+main: () = {
+    o: outer<double> = ();
+    std::cout << o.take(o.mk()) << " " << o.local() << "\n";
+}

@@ -1,0 +1,26 @@
+// A call whose fallback is a function that a member hides: the temporaries of
+// its object and arguments live to the end of the full expression.
+#include <iostream>
+#include <string>
+#include <vector>
+noisy: type = {
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = x; }
+    operator=: (move this) = { std::cout << "~(n)$ "; }
+}
+first: (v: std::vector<std::string>) -> *const std::string = v.data();
+make: () -> std::vector<std::string> = :std::vector<std::string> = ("long enough to be allocated on the heap", "b");
+number: (x: noisy) -> *const int = x.n&;
+either: (x: int, y: noisy) -> *const int = { _ = x; return y.n&; }
+Box: @struct type = {
+    n: int = 1;
+    first: (this) -> int = n;
+    number: (this) -> int = n;
+    either: (this) -> int = n;
+    show: (this) = {
+        std::cout << make().first()* << "\n";
+        std::cout << noisy(7).number()* << " " << 1.either(noisy(8))* << " ";
+        std::cout << "end\n";
+    }
+}
+main: () = { Box().show(); }

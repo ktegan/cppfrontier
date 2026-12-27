@@ -1,0 +1,88 @@
+// Source: notes/autodiff_status.md ("Passive variables", "Intermediate
+// variables", "Prefix addition and subtraction", "For loop") and
+// metafunctions.md @autodiff ("order=<n>", "reverse"): passive values in
+// active expressions. A passive product, sum, call or `as` conversion has a
+// zero derivative, a passive parenthesized operand keeps its parentheses, a
+// passive Taylor operand is a zero polynomial, an `int` helper function has an
+// `int` derivative, a passive `push_back` argument pushes a zero derivative,
+// and a loop over an active range with its own `next` advances the derivative's
+// iterator. The derivatives are checked against central finite differences.
+// Upstream cppfront generates `r_d = ;` or a `mul` of nothing for most of
+// these, computes `x * (n + 1)` as `x * n + 1`, and rejects `next k++`.
+#include <cmath>
+#include <iostream>
+#include <vector>
+
+fwd: @autodiff type = {
+    twice: (n: int) -> (k: int) = { k = n * 2; }
+    sq: (y: double) -> (s: double) = { s = y * y; }
+    passive: (x: double, n: int) -> (r: double) = { r = x; r = n * n + 1; }
+    grouped: (x: double, n: int) -> (r: double) = { r = x * (n + 1) - (n - 1) * x / (n + 2); }
+    chain: (x: double, n: int) -> (r: double) = { r = n * n * x + n / 2 * x; }
+    negated: (x: double, n: int) -> (r: double) = { r = -(x * x) + -n + -1.0 * x; }
+    calls: (x: double, n: int) -> (r: double) = {
+        r = sin(n);
+        r = r + sq(n) + x * twice(n) + x * (n as long);
+    }
+    pushed: (x: double, n: int) -> (r: double) = {
+        v: std::vector<double> = ();
+        v.push_back(n);
+        v.push_back(x * x);
+        r = 0.0;
+        (copy k := 1)
+        for v next k++ do (e: double) { r = r + e * x * k; }
+    }
+}
+
+taylor: @autodiff<"order=2"> type = {
+    f: (x: double, n: int) -> (r: double) = { r = n * x * x / 2.0 + x / n - 3.0 * x; }
+    pushed: (x: double, n: int) -> (r: double) = {
+        v: std::vector<double> = ();
+        v.push_back(n);
+        v.push_back(x * x);
+        r = 0.0;
+        (copy k := 1)
+        for v next k++ do (e: double) { r = r + e * x * k; }
+    }
+}
+
+rev: @autodiff<"reverse"> type = {
+    f: (x: double, n: int) -> (r: double) = {
+        r = x * (n + 1) - (n - 1) * x / (n + 2);
+        r = r * (n as long) + n * n * x;
+        y := n / 2;
+        r = r + y;
+    }
+}
+
+check: (name: std::string, ad: double, copy f, x: double) = {
+    h := 1e-6;
+    fd := (f(x + h) - f(x - h)) / (2.0 * h);
+    std::cout << name << " " << (std::abs(ad - fd) < 1e-5) << "\n";
+}
+
+main: () = {
+    x := 0.7;
+    n := 3;
+    check("passive", fwd::passive_d(x, 1.0, n).r_d, :(v: double) -> double = fwd::passive(v, n$);, x);
+    check("grouped", fwd::grouped_d(x, 1.0, n).r_d, :(v: double) -> double = fwd::grouped(v, n$);, x);
+    check("chain", fwd::chain_d(x, 1.0, n).r_d, :(v: double) -> double = fwd::chain(v, n$);, x);
+    check("negated", fwd::negated_d(x, 1.0, n).r_d, :(v: double) -> double = fwd::negated(v, n$);, x);
+    check("calls", fwd::calls_d(x, 1.0, n).r_d, :(v: double) -> double = fwd::calls(v, n$);, x);
+    check("pushed", fwd::pushed_d(x, 1.0, n).r_d, :(v: double) -> double = fwd::pushed(v, n$);, x);
+    std::cout << "values " << fwd::grouped(x, n) << " " << fwd::chain(x, n) << " " << fwd::twice(n) << "\n";
+
+    d: cpp2::taylor<double, 2> = (1.0);
+    t := taylor::f_d(x, d, n);
+    std::cout << "taylor " << (std::abs(t.r_d[1] - (n * x + 1.0 / n - 3.0)) < 1e-12)
+              << (std::abs(t.r_d[2] - n) < 1e-12) << "\n";
+    p := taylor::pushed_d(x, d, n);
+    std::cout << "taylor pushed " << (std::abs(p.r_d[1] - (n + 6.0 * x * x)) < 1e-12)
+              << (std::abs(p.r_d[2] - 12.0 * x) < 1e-12) << "\n";
+
+    x_b := 0.0;
+    r_b := 1.0;
+    _ = rev::f_b(x, x_b, n, r_b);
+    _ = r_b;
+    check("reverse", x_b, :(v: double) -> double = rev::f(v, n$);, x);
+}

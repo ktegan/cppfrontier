@@ -1,0 +1,20 @@
+// cppfrontier: prints 22. `V = that` copies the base from the base of `that`.
+// upstream: initializes the vector as `V{that}`, with `that` converted to its one
+//   `std::any`, which copies `that` again without end.
+// upstream-failure: stack-overflow
+#include <any>
+#include <iostream>
+#include <vector>
+V: type == std::vector<std::any>;
+L: type = {
+    this: V = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { V = that; }
+}
+main: () = {
+    a: L = ();
+    a.push_back(1);
+    a.push_back(2);
+    b := a;
+    std::cout << b.ssize() << a.ssize() << "\n";
+}

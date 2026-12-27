@@ -1,0 +1,17 @@
+// Source: C++23 named universal character escapes (P2071) and LANGUAGE.md
+// "Character literals": a named character whose value is ASCII, by its
+// Unicode name or a control name alias, fits an unprefixed or `u8` character
+// literal; any named character fits a `U` literal. Upstream reports these
+// literals unterminated.
+#include <iostream>
+main: () = {
+    a := '\N{LATIN SMALL LETTER A}';
+    z := u8'\N{LATIN CAPITAL LETTER Z}';
+    nine := '\N{DIGIT NINE}';
+    under := '\N{LOW LINE}';
+    nl := '\N{LINE FEED}';
+    tab := '\N{HORIZONTAL TABULATION}';
+    alpha := U'\N{GREEK SMALL LETTER ALPHA}';
+    std::cout << a << char(z) << nine << under << tab << "|" << int(nl) << " " << int(alpha) << "\n";
+    std::cout << "(a)$ \N{LATIN SMALL LETTER B}\n";
+}

@@ -1,0 +1,16 @@
+// Source: function-expressions.md and common.md "Contextual keywords": the
+// `;` after a function expression's expression body ends only the function
+// expression before an `is` or `as` operator, but ends the declaration
+// before a declaration named `is` or `as`, at namespace scope and in a
+// function body. Upstream reads the `as` declaration as an `as` operator.
+twice :== :(x: int) -> long = x * 2;
+as: (x: int) -> long = x * 3;
+half :== :(x: int) -> int = x / 2;
+is: int = 7;
+main: () = {
+    f := :(x: int) = x + 1;
+    is := 5;
+    g := :(x: int) = x + 2;
+    as := 6;
+    std::cout << twice(1) << " " << as << " " << half(is) << " " << f(1) << " " << g(1) << " " << ::is << " " << ::as(1) << "\n";
+}

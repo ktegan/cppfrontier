@@ -1,0 +1,22 @@
+// Source: expressions.md "inspect": alternatives are tested in order, so one
+// whose pattern is spelled as an earlier alternative's, the same value or the
+// same type, can never be chosen and is an error. Upstream emits it.
+// expect-error: (9,5): error: this alternative's pattern is an earlier alternative's, which is chosen first, so it can never be chosen
+// expect-error: (16,5): error: this alternative's pattern is an earlier alternative's, which is chosen first, so it can never be chosen
+describe: (v: int) -> std::string = inspect v -> std::string {
+    is 1 = "one";
+    is 2 = "two";
+    is 1 = "uno";
+    is _ = "other";
+};
+
+kind: (v: std::variant<int, std::string>) -> std::string = inspect v -> std::string {
+    is int = "int";
+    is std::string = "string";
+    is int = "number";
+    is _ = "other";
+};
+
+main: () = {
+    std::cout << describe(1) << kind(1) << "\n";
+}

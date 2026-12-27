@@ -1,0 +1,16 @@
+// cppfrontier: a type nested in a dependent base is found by its unqualified name,
+//   which is `typename base<T>::value_type`.
+// upstream: emits `value_type`, which Cpp1 does not look up in a dependent base.
+// upstream-cpp1-error: does not name a type
+#include <iostream>
+
+base: <T> type = { value_type: type == T; }
+derived: <T> type = {
+    this: base<T> = ();
+    public x: value_type = 1;
+}
+
+main: () = {
+    d: derived<int> = ();
+    std::cout << d.x << "\n";
+}

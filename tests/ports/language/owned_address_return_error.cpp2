@@ -1,0 +1,67 @@
+// Source: functions.md parameter passing: a local and a `copy`, `move` or
+// `in` parameter, which may be passed by value (`t: I` of a type that is
+// not a class), are the function's own, so a returned pointer to one
+// dangles, in every function. What a return refers into is found as for a
+// `-> forward` return, so `p*&` and `p` are the address of a local where
+// `p` holds one, or holds another pointer that does, `x&*&` is `x&`, and
+// `o*&` is the address of a value that a local `std::optional` or
+// `std::unique_ptr` `o` holds. A result of a view type is a view of what it
+// is made from: of a returned standard string or container the function
+// owns, or of one that a returned view, `V(x)`, `:V = x`, `x as V` or a
+// local initialized with one, is made from.
+// Upstream emits the dangling pointer or view.
+// expect-error: (37,5): error: a return cannot return the address of a local variable
+// expect-error: (39,29): error: a return cannot return the address of a local variable
+// expect-error: (40,42): error: a return cannot return the address of a local variable
+// expect-error: (41,24): error: a return cannot return the address of a local variable
+// expect-error: (44,17): error: a return cannot return the address of a local variable
+// expect-error: (50,29): error: a return cannot return the address of a local variable
+// expect-error: (51,43): error: a return cannot return the address of a local variable
+// expect-error: (52,42): error: a return cannot return the address of a local variable
+// expect-error: (53,51): error: a return cannot return the address of a local variable
+// expect-error: (54,32): error: a return cannot return the address of a local variable
+// expect-error: (55,59): error: a return cannot return the address of a local variable
+// expect-error: (56,55): error: a return cannot return the address of a local variable
+// expect-error: (57,64): error: a return cannot return a view of a local variable
+// expect-error: (58,67): error: a return cannot return a view of a local variable
+// expect-error: (59,63): error: a return cannot return a view of a local variable
+// expect-error: (60,89): error: a return cannot return a view of a local variable
+// expect-error: (61,89): error: a return cannot return a view of a local variable
+// expect-error: (62,56): error: a return cannot return a view of a local variable
+// expect-error: (63,76): error: a return cannot return a view of a local variable
+// expect-error: (64,63): error: a return cannot return a view of a local variable
+g: int = 1;
+p: (x: std::vector<int>) -> * const int = {
+    v := x;
+    if v.empty() { return g&; }
+    return v[0]&;
+}
+c: (copy x: int) -> * int = x&;
+s: () -> * const int = { (copy e := 1) { return e&; } }
+d: () -> _ = { x := 1; return (x)&; }
+main: () = {
+    l := :() -> * int = {
+        x := 1; return x&;
+    };
+    std::cout << (p(std::vector<int>()) != nullptr) << (c(1) != nullptr) << (s() != nullptr)
+              << (d() != nullptr) << (l() != nullptr) << "\n";
+}
+I: type == i32;
+tx: (t: I) -> * const int = t&;
+pointee: () -> * int = { x := 1; p := x&; return p*&; }
+held: () -> * int = { x := 1; p := (x&); return p; }
+chained: () -> * int = { x := 1; p := x&; q := p; return q*&; }
+round: () -> * int = { x := 1; return x&*&; }
+held_optional: () -> * int = { o: std::optional<int> = 1; return o*&; }
+held_unique: () -> * int = { u := unique.new<int>(1); return u*&; }
+view_local: () -> std::string_view = { s: std::string = "abc"; return s; }
+view_span: () -> std::span<int> = { v: std::vector<int> = (1, 2); return v; }
+view_made: () -> std::string_view = { s: std::string = "abc"; return std::string_view(s); }
+view_held: () -> std::string_view = { s: std::string = "abc"; v := std::string_view(s); return v; }
+view_typed: () -> std::string_view = { s: std::string = "abc"; v: std::string_view = s; return v; }
+view_copy: (copy s: std::string) -> std::string_view = s;
+view_array: () -> std::span<const int> = { a: std::array<int, 2> = (1, 2); return :std::span<const int> = a; }
+view_cast: () -> std::string_view = { s: std::string = "abc"; return s as std::string_view; }
+// A class template's member takes `x: T` as `cpp2::impl::in<T>`, which may be a copy.
+held_in: <T> type = { keep: (x: T) -> * const T = x&; }
+// expect-error: (66,51): error: a return cannot return the address of a local variable

@@ -1,0 +1,145 @@
+#pragma once
+
+#include <array>
+#include <bitset>
+#include <cstddef>
+#include <optional>
+#include <string_view>
+
+// Opt-in language experiments; docs/EXPERIMENTS.md describes how to add and
+// remove one.
+namespace cppfrontier {
+
+struct experiment final {
+    std::string_view name;
+    std::string_view description;
+    // The docs/LANGUAGE.md topic or docs/OPEN_QUESTIONS.md entry that the experiment explores.
+    std::string_view decision;
+    // The experiments this one builds on; enabling it enables them too.
+    std::array<std::string_view, 2> builds_on{};
+};
+
+// Every experiment, each off by default. With none, this is `std::array<experiment, 0>{}`.
+inline constexpr auto all_experiments = std::array{
+    experiment{"defer",
+               "adds 'defer statement;' and 'defer { ... }', which run when the enclosing block "
+               "exits",
+               "none"},
+    experiment{"trait",
+               "adds the @trait and @impl metafunctions: a trait declares functions, and may "
+               "provide bodies, for the types that implement it",
+               "none"},
+    experiment{"try-operator",
+               "adds the postfix '?' operator, which unwraps a std::expected or std::optional or "
+               "returns its failure from the function",
+               "none"},
+    experiment{"typed-throws",
+               "adds 'throws(E)', which declares the one error type of a function that returns "
+               "a std::expected: 'throw(e);' returns the error, and an ignored one is an error",
+               "none",
+               {"try-operator"}},
+    experiment{"checked-noexcept",
+               "adds 'noexcept' after a function's parameters, which declares that no exception "
+               "leaves it: a call in its body that may throw, outside a 'try' that handles "
+               "every exception, is an error",
+               "none"},
+    experiment{"newtype",
+               "adds the @newtype, @quantity and @unit metafunctions: distinct value types over "
+               "an underlying type that do not convert implicitly",
+               "none"},
+    experiment{"delegate",
+               "adds the @delegate<member> metafunction, which forwards the public functions of "
+               "a data member's type",
+               "none"},
+    experiment{"linear",
+               "adds the @linear metafunction: a move-only type whose values must be consumed "
+               "exactly once on every path (linear-not-consumed, linear-consumed-twice)",
+               "none"},
+    experiment{"exclusivity",
+               "rejects a call that passes an object inout, out or move while another argument "
+               "mentions it (exclusivity-violation)",
+               "none"},
+    experiment{"interface-defaults",
+               "lets an @interface function have a body, which makes it virtual with that body "
+               "as its default instead of pure virtual",
+               "none"},
+    experiment{"lazy",
+               "adds 'name: lazy T = init;' at namespace or type scope, an object whose "
+               "initializer runs on its first use, exactly once",
+               "none"},
+    experiment{"comprehension",
+               "adds the for-comprehension 'for range do (x) [if guard] yield value', a lazy "
+               "view over a range or a monadic chain over an optional or expected",
+               "none"},
+    experiment{"type-operators",
+               "makes 'A | B' a union type lowered to std::variant, and 'A & B' and 'A | B' "
+               "a conjunction or disjunction of concepts in a constraint",
+               "none"},
+    experiment{"integer-narrowing",
+               "rejects an implicit integer conversion that can lose a value in an assignment, a compound "
+               "assignment, an argument or a return (narrowing-assignment), as braced initialization does",
+               "LANGUAGE.md Safety checks"},
+};
+
+[[nodiscard]] constexpr auto find_experiment(std::string_view name) -> std::optional<std::size_t> {
+    for (std::size_t index = 0; index < all_experiments.size(); ++index) {
+        if (all_experiments[index].name == name) return index;
+    }
+    return std::nullopt;
+}
+
+// Each experiment builds only on experiments listed before it.
+[[nodiscard]] consteval auto bases_precede() -> bool {
+    for (std::size_t index = 0; index < all_experiments.size(); ++index) {
+        for (const auto base : all_experiments[index].builds_on) {
+            if (base.empty()) continue;
+            const auto found = find_experiment(base);
+            if (!found || *found >= index) return false;
+        }
+    }
+    return true;
+}
+static_assert(bases_precede(), "an experiment builds on an unknown or later experiment");
+
+// An experiment named in the source of a stage; an unknown name does not compile.
+class experiment_id final {
+public:
+    consteval experiment_id(const char* name) : index_{checked(name)} {}
+    [[nodiscard]] constexpr auto index() const noexcept -> std::size_t { return index_; }
+
+private:
+    static consteval auto checked(std::string_view name) -> std::size_t {
+        const auto found = find_experiment(name);
+        if (!found) throw "unknown experiment name";
+        return *found;
+    }
+
+    std::size_t index_;
+};
+
+class experiment_set final {
+public:
+    // Enables experiment `name` and those it builds on, or every one for "all";
+    // false if there is none.
+    auto enable(std::string_view name) -> bool {
+        if (name == "all") {
+            enabled_.set();
+            return true;
+        }
+        const auto found = find_experiment(name);
+        if (!found) return false;
+        enabled_.set(*found);
+        for (const auto base : all_experiments[*found].builds_on) {
+            if (!base.empty()) enable(base);
+        }
+        return true;
+    }
+    // Enables every experiment of `other`.
+    auto enable(const experiment_set& other) -> void { enabled_ |= other.enabled_; }
+    [[nodiscard]] auto enabled(experiment_id id) const -> bool { return enabled_.test(id.index()); }
+
+private:
+    std::bitset<all_experiments.size()> enabled_;
+};
+
+}

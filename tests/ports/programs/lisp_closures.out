@@ -1,0 +1,20 @@
+(define fact (lambda (n) (if (< n 2) 1 (* n (fact (- n 1)))))) => fact
+(fact 10) => 3628800
+(define fib (lambda (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))) => fib
+(fib 15) => 610
+(define make-adder (lambda (k) (lambda (x) (+ x k)))) => make-adder
+(define add5 (make-adder 5)) => add5
+(add5 37) => 42
+(let ((a 3) (b 4)) (+ (* a a) (* b b))) => 25
+(define len (lambda (l) (if (null? l) 0 (+ 1 (len (cdr l)))))) => len
+(len (quote (a b c d e))) => 5
+(car (cdr (list 1 2 3))) => 2
+(quote (1 (2 three) #t)) => (1 (2 three) #t)
+(if #f 1) => nil
+error: arity: expected 1, got 0
+error: unbound symbol undefined
+-4: negative number
+0: zero
+6: even number
+7: odd number
+list of 2, something else

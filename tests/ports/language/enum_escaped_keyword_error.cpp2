@@ -1,0 +1,22 @@
+// Source: LANGUAGE.md "Names": an escaped name is a name, and one that Cpp1
+// reserves outside upstream's escape set cannot be declared, nor can a
+// fundamental type alias such as `u8`. An enumerator `name;` is diagnosed as
+// a member `name: ...` is, also after an access-specifier, written escaped
+// or not; `__identifier__class` lowers to `cpp2_class`.
+// expect-error: (15,5): error: 'delete' is a Cpp1 keyword, so it cannot be declared as a name
+// expect-error: (16,12): error: 'mutable' is a Cpp1 keyword, so it cannot be declared as a name
+// expect-error: (17,5): error: 'that' names the source object of a copy or move, so it cannot be declared as a name
+// expect-error: (18,5): error: 'u8' is a fundamental type, so it cannot be declared as a name
+// expect-error: (19,5): error: 'template' is a Cpp1 keyword, so it cannot be declared as a name
+// expect-error: (21,28): error: 'i64' is a fundamental type, so it cannot be declared as a name
+// expect-error: (21,33): error: 'register' is a Cpp1 keyword, so it cannot be declared as a name
+kind: @enum type = {
+    __identifier__class;
+    __identifier__delete;
+    public __identifier__mutable;
+    __identifier__that;
+    u8;
+    template;
+}
+flags: @flag_enum type = { i64; register; }
+main: () = { }

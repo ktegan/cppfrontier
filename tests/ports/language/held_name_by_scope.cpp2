@@ -1,0 +1,22 @@
+// Source: LANGUAGE.md "Namespace-scope objects": a type holds the type a name
+// finds from its own namespace, so `user` in `M` holds `M::V`, which moves
+// ahead of it, and not `N::V`, which holds `M::user` and follows it.
+// Upstream defines the types in source order, so `M::user` holds an
+// incomplete `M::V`.
+M: namespace = {
+    user: type = {
+        public v: V = ();
+    }
+    V: type = {
+        public x: int = 7;
+    }
+}
+N: namespace = {
+    V: type = {
+        public u: M::user = ();
+    }
+}
+main: () = {
+    n: N::V = ();
+    std::cout << n.u.v.x << "\n";
+}

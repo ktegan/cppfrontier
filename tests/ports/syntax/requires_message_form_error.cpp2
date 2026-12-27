@@ -1,0 +1,12 @@
+// The message of `requires C else "message"` is a string literal without
+// interpolations.
+// expect-error: (9,48): error: expected the message of the constraint, a string literal without interpolations
+// expect-error: (10,49): error: expected the message of the constraint, a string literal without interpolations
+#include <concepts>
+
+ok: <T> (x: T) requires std::integral<T> else "an integer" = { _ = x; }
+
+f1: <T> (x: T) requires std::integral<T> else  "(x)$" = { _ = x; }
+f2: <T> (x: T) requires std::integral<T> else   = { _ = x; }
+
+main: () = { ok(1); }

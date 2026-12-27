@@ -1,0 +1,120 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: expression templates for vectors: a CRTP base
+// reached through unchecked_cast, a concept constraining template
+// parameters, binary and scaled expression type templates, namespace-scope
+// operator templates, constructor templates, folds over packs, an unnamed
+// pack parameter and if constexpr dispatch. Upstream: a parameter `e: E`
+// of a template parameter constrained by a concept, `<E: is_vec_expr>`,
+// which upstream passes as cpp2::impl::in<E>, from which E is not deduced.
+
+vec_expr: @basic_value <E: type> type = {
+    self: (this) -> forward E = unchecked_cast<* const E>(this&)*;
+    size: (this) -> std::size_t = self().size();
+    operator[]: (this, i: std::size_t) -> _ = self()[i];
+}
+
+is_vec_expr: <T> concept = std::derived_from<std::remove_cvref_t<T>, vec_expr<std::remove_cvref_t<T>>>;
+
+vec: type = {
+    this: vec_expr<vec> = ();
+    data: std::vector<double> = ();
+
+    operator=: (out this, n: std::size_t, v: double) = {
+        data = std::vector<double>(n, v);
+    }
+    operator=: (out this, list: std::initializer_list<double>) = {
+        data = list;
+    }
+    operator=: <E: type> (out this, e: vec_expr<E>) = {
+        data.resize(e.size());
+        for 0 ..< e.size() do (i) { data[i] = e[i]; }
+    }
+    operator=: (out this, that) = { data = that.data; }
+
+    size: (this) -> std::size_t = data.size();
+    operator[]: (this, i: std::size_t) -> double = data[i];
+    at: (inout this, i: std::size_t) -> forward double = data[i];
+}
+
+binary: <L: type, R: type, Op: type> type = {
+    this: vec_expr<binary<L, R, Op>> = ();
+    l: L;
+    r: R;
+    operator=: (out this, l_: L, r_: R) = { l = l_; r = r_; }
+    operator=: (out this, that) = { }
+    size: (this) -> std::size_t = l.size();
+    operator[]: (this, i: std::size_t) -> double = Op()(l[i], r[i]);
+}
+
+scaled: <E: type> type = {
+    this: vec_expr<scaled<E>> = ();
+    e: E;
+    k: double;
+    operator=: (out this, e_: E, k_: double) = { e = e_; k = k_; }
+    operator=: (out this, that) = { }
+    size: (this) -> std::size_t = e.size();
+    operator[]: (this, i: std::size_t) -> double = k * e[i];
+}
+
+plus: type = { operator(): (this, a: double, b: double) -> double = a + b; }
+times: type = { operator(): (this, a: double, b: double) -> double = a * b; }
+
+operator+: <L: is_vec_expr, R: is_vec_expr> (l: L, r: R) -> binary<L, R, plus> = (l, r);
+operator*: <L: is_vec_expr, R: is_vec_expr> (l: L, r: R) -> binary<L, R, times> = (l, r);
+operator*: <E: is_vec_expr> (k: double, e: E) -> scaled<E> = (e, k);
+
+dot: <A: is_vec_expr, B: is_vec_expr> (a: A, b: B) -> double
+    pre(a.size() == b.size())
+= {
+    s := 0.0;
+    for 0 ..< a.size() do (i) { s += a[i] * b[i]; }
+    return s;
+}
+
+print: <E: is_vec_expr> (name: std::string_view, e: E) = {
+    std::cout << name << " = [";
+    for 0 ..< e.size() do (i) {
+        if i != 0 { std::cout << ", "; }
+        std::cout << e[i];
+    }
+    std::cout << "]\n";
+}
+
+sum_all: <Ts...: type> (ts...: Ts) -> _ = (... + ts);
+count_vecs: <Ts...: type> (_...: Ts) -> int = {
+    return (0 + ... + (is_vec_expr<Ts> as int));
+}
+
+describe: <T> (x: T) -> std::string = {
+    if constexpr is_vec_expr<T> {
+        return "vector expression of size (x.size())$";
+    }
+    else if constexpr std::is_arithmetic_v<T> {
+        return "number (x)$";
+    }
+    else {
+        return "something else";
+    }
+}
+
+main: () = {
+    a: vec = (1.0, 2.0, 3.0);
+    b: vec = (10.0, 20.0, 30.0);
+    c: vec = (0.5, 0.5, 0.5);
+    z: vec = (std::size_t(2), 7.0);
+
+    print("a", a);
+    print("z", z);
+    print("a+b", a + b);
+    print("a*b+c", a * b + c);
+    print("2*(a+b)", 2.0 * (a + b));
+
+    d: vec = (a + b) * c + 3.0 * a;
+    print("d", d);
+    d.at(0) = -1.0;
+    print("d'", d);
+
+    std::cout << "dot (dot(a, b))$, dot expr (dot(a + b, c))$\n";
+    std::cout << "sum (sum_all(1, 2.5, 3))$, vecs (count_vecs(a, 1, b, a + b))$\n";
+    std::cout << describe(a + b) << "; " << describe(4) << "; " << describe("x") << "\n";
+}

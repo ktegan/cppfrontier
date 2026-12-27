@@ -1,0 +1,30 @@
+// docs/LANGUAGE.md, Initialization: an argument written `out` whose parameter
+// is not `out` is `out-argument`. A call that the only member function of the
+// name does not fit says why, as one of several does.
+// errors-from: clang
+// expect-error: (24,10): error: argument 1 of 'bump' is written 'out', and its parameter is not 'out' - remove the 'out'
+// expect-error: (25,7): error: no 'grow' can be called as 'obj.grow(...)': argument 1 of 'grow' is written 'out', and its parameter is not 'out' - remove the 'out'
+// expect-error: (26,7): error: no 'show' can be called as 'show(obj, ...)': argument 2 of 'show' is written 'out', and its parameter is not 'out' - remove the 'out'
+// expect-error: (27,7): error: no 'add' can be called as 'obj.add(...)': argument 1 of 'add' has type 'const char[2]', which does not convert to 'int'
+// expect-error: (28,7): error: no 'add' can be called as 'obj.add(...)': 'add' takes 1 argument, but this call passes 2
+// expect-error: (29,7): error: no 'change' can be called as 'obj.change(...)': it changes the object, which is const here
+bump: (inout n: int) = { n++; }
+box: type = {
+    total: int = 0;
+    grow: (this, inout n: int) = { n += total; }
+    add: (this, n: int) = { _ = n; _ = total; }
+    change: (inout this) = { total++; }
+}
+show: (b: box, n: int) = { _ = b; _ = n; }
+
+main: () = {
+    b: const box = ();
+    n: int = 1;
+    // The parameter's passing style decides the marker.
+    bump(out n);
+    b.grow(out n);
+    b.show(out n);
+    b.add("x");
+    b.add(1, 2);
+    b.change();
+}

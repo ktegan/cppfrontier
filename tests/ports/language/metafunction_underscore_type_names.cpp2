@@ -1,0 +1,33 @@
+// Source: metafunctions.md and types.md: a type whose name begins with `_`
+// may apply a metafunction; its generated constructors have its name and
+// overload, as written ones do. Upstream accepts these too. A `@union`
+// alternative may be named `_n`, as its accessors overload; upstream
+// rejects every member name that begins with `_` in such a type.
+_v: @value type = {
+    public n: int = 1;
+    operator=: (out this, x: int) = { n = x; }
+}
+_o: @weakly_ordered_value <T> type = { public t: T = (); }
+_u: @union type = { _n: int; s: std::string; }
+_c: @copyable type = {
+    public s: std::string = "c";
+    operator=: (out this) = { }
+}
+main: () = {
+    a: _v = (2);
+    b := a;
+    b = 3;
+    std::cout << a.n << b.n << (a < b) << "\n";
+    o: _o<double> = ();
+    p := o;
+    std::cout << (o == p) << "\n";
+    u: _u = ();
+    u.set_s("s");
+    w := u;
+    std::cout << w.s() << "\n";
+    u.set__n(4);
+    std::cout << u.is__n() << u._n() << "\n";
+    c: _c = ();
+    d := c;
+    std::cout << d.s << "\n";
+}

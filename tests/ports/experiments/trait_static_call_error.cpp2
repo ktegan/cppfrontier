@@ -1,0 +1,39 @@
+// Experiment trait: calls `T::make()` where no implementation, or no trait in
+// scope, has the function.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: 'Bad' does not have the function 'make' of the trait 'Default'
+// expect-error: 'Wrong' does not have the function 'make' of the trait 'Default'
+// expect-error: 'long' does not have the function 'make' of the trait 'Default'
+// expect-error: 'Default_archetype' has no member 'other'
+// expect-error: no 'make' accepts these arguments: 'E' does not implement the trait 'Default'
+// expect-error: no 'make' accepts these arguments: 'int' does not implement the trait 'Default'
+// expect-error: no 'from' accepts these arguments: 'E' does not implement the trait 'From<int>'
+// expect-error: the function 'make' of the trait 'Default' takes no 'this' - call it on the type, as in 'T::make(...)'
+// expect-error: 'std::basic_string<char>' has no member 'make'; 'T::make(...)' calls the function 'make' of the trait 'Default' where the trait constrains the template parameter 'T'
+// expect-error: 'int' has no member 'hidden'; 'T::hidden(...)' calls the function 'hidden' of the trait 'n::Hidden' where the trait constrains the template parameter 'T', or is in scope
+// expect-error: 'i32' has no member 'hidden'; 'T::hidden(...)' calls the function 'hidden' of the trait 'n::Hidden'
+// expect-error: 'E' has no member 'hidden'; 'T::hidden(...)' calls the function 'hidden' of the trait 'n::Hidden'
+Default: @trait type = { make: () -> Self; }
+From: @trait <T> type = { from: (x: T) -> Self; }
+n: namespace = { Hidden: @trait type = { hidden: () -> int; } }
+Bad: @impl<Default> type = { }
+Wrong: @impl<Default> type = { make: () -> int = 1; }
+Default_long: @impl<Default, long> type = { }
+Default_string: @impl<Default, std::string> type = { make: () -> std::string = "a"; }
+E: @struct type = { v: int = 0; }
+other: <T: Default> () -> T = T::other();
+f: () = {
+    _ = E::make();
+    _ = int::make();
+    _ = E::from(1);
+    s: std::string = "";
+    _ = s.make();
+    _ = std::string::make();
+}
+g: () = {
+    _ = int::hidden();
+    _ = i32::hidden();
+    _ = E::hidden();
+}
+main: () = { }

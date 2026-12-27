@@ -1,0 +1,20 @@
+// Source: hello-world.md "Order-independent by default": a data member's
+// type that evaluates a later operator function by its token,
+// `std::array<int, (V(1) + V(2)).x>`, follows its definition, and a data
+// member's initializer that calls one, `W(3) - W(1)`, follows its
+// declaration, also in another block of a namespace.
+// Upstream: defines the type first, where the operator is not declared.
+user: type = {
+    public a: std::array<int, (V(1) + V(2)).x> = ();
+    public v: V = V(1) + V(2);
+}
+V: @struct type = { x: int = 0; }
+operator+: (a: V, b: V) -> V == V(a.x + b.x);
+N: namespace = {
+    user: type = { public v: W = W(3) - W(1); }
+}
+N: namespace = {
+    W: @struct type = { x: int = 0; }
+    operator-: (a: W, b: W) -> W = W(a.x - b.x);
+}
+main: () = { std::cout << user().a.size() << " " << user().v.x << " " << N::user().v.x << "\n"; }

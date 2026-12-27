@@ -1,0 +1,203 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a vending machine state machine: @enum states and
+// events with explicit underlying types, an @struct event built from
+// lists, an @value product, inspect on an @enum, pointers into a std::map,
+// and a string literal inside an interpolation, escaped as \"...\". Upstream:
+// inspect used as an initializer, which upstream rejects.
+
+state: @enum type = {
+    idle;
+    collecting;
+    dispensing;
+    out_of_service;
+}
+
+event_kind: @enum<u8> type = {
+    coin := 1;
+    select;
+    cancel;
+    refill;
+    fault;
+    repair;
+}
+
+coin_value: @enum<i32> type = {
+    nickel := 5;
+    dime := 10;
+    quarter := 25;
+}
+
+event: @struct type = {
+    kind: event_kind = event_kind::coin;
+    amount: i32 = 0;
+    slot: std::string = "";
+}
+
+product: @value type = {
+    public name: std::string = "";
+    public price: i32 = 0;
+    public stock: i32 = 0;
+
+    operator=: (out this, n: std::string, p: i32, s: i32) = {
+        name = n;
+        price = p;
+        stock = s;
+    }
+
+    in_stock: (this) -> bool = stock > 0;
+}
+
+machine: type = {
+    st: state = state::idle;
+    credit: i32 = 0;
+    products: std::map<std::string, product> = ();
+    log: std::vector<std::string> = ();
+    total_sales: i32 = 0;
+
+    operator=: (out this) = { }
+
+    add: (inout this, slot: std::string, p: product) = {
+        products[slot] = p;
+    }
+
+    state_name: (this) -> std::string = st.to_string();
+
+    note: (inout this, msg: std::string) = {
+        log.push_back("[(st.to_string())$] (msg)$");
+    }
+
+    handle: (inout this, e: event) -> bool = {
+        accepted := inspect st -> bool {
+            is (state::idle)           = on_idle(e);
+            is (state::collecting)     = on_collecting(e);
+            is (state::dispensing)     = false;
+            is (state::out_of_service) = on_service(e);
+            is _ = false;
+        };
+        if st == state::dispensing {
+            st = state::idle;
+            note("ready");
+        }
+        return accepted;
+    }
+
+    on_idle: (inout this, e: event) -> bool = {
+        if e.kind == event_kind::coin {
+            credit += e.amount;
+            st = state::collecting;
+            note("credit (credit)$");
+            return true;
+        }
+        if e.kind == event_kind::fault {
+            st = state::out_of_service;
+            note("fault");
+            return true;
+        }
+        if e.kind == event_kind::refill {
+            for products do (inout kv) {
+                kv.second.stock += 2;
+            }
+            note("refilled");
+            return true;
+        }
+        return false;
+    }
+
+    on_collecting: (inout this, e: event) -> bool = {
+        if e.kind == event_kind::coin {
+            credit += e.amount;
+            note("credit (credit)$");
+            return true;
+        }
+        else if e.kind == event_kind::cancel {
+            note("refund (credit)$");
+            credit = 0;
+            st = state::idle;
+            return true;
+        }
+        else if e.kind == event_kind::select {
+            it := products.find(e.slot);
+            if it == products.end() {
+                note("no slot (e.slot)$");
+                return false;
+            }
+            p: * product = it*.second&;
+            if !p*.in_stock() {
+                note("sold out (p*.name)$");
+                return false;
+            }
+            if credit < p*.price {
+                note("need (p*.price - credit)$ more for (p*.name)$");
+                return false;
+            }
+            p*.stock--;
+            credit -= p*.price;
+            total_sales += p*.price;
+            st = state::dispensing;
+            note("vend (p*.name)$, change (credit)$");
+            credit = 0;
+            return true;
+        }
+        return false;
+    }
+
+    on_service: (inout this, e: event) -> bool = {
+        if e.kind == event_kind::repair {
+            st = state::idle;
+            note("repaired");
+            return true;
+        }
+        return false;
+    }
+
+    sales: (this) -> i32 = total_sales;
+    history: (this) -> forward std::vector<std::string> = log;
+}
+
+coin: (c: coin_value) -> event = (event_kind::coin, c.get_raw_value(), "");
+select: (slot: std::string) -> event = (event_kind::select, 0, slot);
+simple: (k: event_kind) -> event = (k, 0, "");
+
+main: () = {
+    m: machine = ();
+    m.add("A1", product("chips", 50, 1));
+    m.add("B2", product("soda", 65, 3));
+
+    events: std::vector<event> = (
+        coin(coin_value::quarter),
+        select("A1"),
+        coin(coin_value::quarter),
+        select("A1"),
+        coin(coin_value::quarter),
+        select("A1"),
+        simple(event_kind::cancel),
+        coin(coin_value::dime),
+        select("Z9"),
+        simple(event_kind::cancel),
+        simple(event_kind::fault),
+        coin(coin_value::nickel),
+        simple(event_kind::repair),
+        simple(event_kind::refill),
+        coin(coin_value::quarter),
+        coin(coin_value::quarter),
+        coin(coin_value::quarter),
+        select("A1")
+    );
+
+    rejected := 0;
+    for events do (e) {
+        if !m.handle(e) {
+            rejected++;
+        }
+    }
+    for m.history() do (line) {
+        std::cout << line << "\n";
+    }
+    std::cout << "rejected (rejected)$, sales (m.sales())$, state (m.state_name())$\n";
+
+    codes := 0;
+    for 0 ..< event_kind::repair.get_raw_value() do (x) {
+        codes += x;
+    }
+    std::cout << "codes (codes)$ (event_kind::fault.to_code())$ (coin_value::from_string(\"dime\").to_string())$\n";
+}

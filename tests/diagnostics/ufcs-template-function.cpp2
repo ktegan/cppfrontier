@@ -1,0 +1,5 @@
+// expect-error: 2:24 [ufcs-no-viable]
+show: <T> (x: T) = { x.frob(); }
+main: () = {
+    show(1);
+}

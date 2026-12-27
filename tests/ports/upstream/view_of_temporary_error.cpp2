@@ -1,0 +1,16 @@
+// cppfrontier: rejects a view of the string that a call returns, which is destroyed
+//   at the end of the statement.
+// upstream: translates it, and the view dangles.
+// errors-from: clang
+// expect-error: this expression makes a temporary std::string
+// upstream-failure: heap-use-after-free
+#include <iostream>
+#include <string>
+#include <string_view>
+
+make: () -> std::string = "a string that is longer than the small buffer";
+
+main: () = {
+    s: std::string_view = make();
+    std::cout << s << "\n";
+}

@@ -1,0 +1,18 @@
+// cppfrontier: defines the member functions of `inner` in its class, since its
+//   `requires` clause names a member of the enclosing type.
+// upstream: defines them after the type, where the clause precedes the qualified
+//   name and cannot see `lim`.
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+
+outer: type = {
+    lim: int == 2;
+    inner: <N: int> type requires (N > lim) = {
+        get: (this) -> int = N;
+    }
+}
+
+main: () = {
+    x: outer::inner<3> = ();
+    std::cout << x.get() << "\n";
+}

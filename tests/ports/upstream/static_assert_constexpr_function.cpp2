@@ -1,0 +1,10 @@
+// cppfrontier: defines a `==` function where it is in the source, so a Cpp1
+//   `static_assert` after it can evaluate it.
+// upstream: defines it after all declarations (#1074).
+// upstream-cpp1-error: used before its definition
+#include <iostream>
+
+square: (x: int) -> int == x * x;
+static_assert(square(3) == 9);
+
+main: () = { std::cout << square(2) << "\n"; }

@@ -1,0 +1,11 @@
+// cppfrontier: prints 7. A parameter type that names a value template parameter is
+//   passed as `T const&`, from which Cpp1 deduces `N`.
+// upstream: emits `cpp2::impl::in<std::integral_constant<int, N>>`, from which Cpp1
+//   deduces nothing (#595).
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+#include <type_traits>
+
+value: <N: int> (_: std::integral_constant<int, N>) -> int = N;
+
+main: () = { std::cout << value(std::integral_constant<int, 7>()) << "\n"; }

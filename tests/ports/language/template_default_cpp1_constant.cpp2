@@ -1,0 +1,15 @@
+// Source: templates in types.md and LANGUAGE.md "Declarations": a type's
+// template parameter default and a function's signature that name a Cpp1
+// constant `k` are declared after its line, though a type has a data member
+// named `k`.
+#include <array>
+constexpr int k = 3;
+late: <T: type = std::array<int, k>> type = { public s: int = sizeof(T); }
+count: (a: std::array<int, k>) -> int = a.ssize();
+other: type = { public k: int = 2; }
+main: () = {
+    x: late<> = ();
+    a: std::array<int, k> = ();
+    o: other = ();
+    std::cout << x.s / sizeof(int) << count(a) << o.k << "\n";
+}

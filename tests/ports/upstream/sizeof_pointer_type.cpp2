@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. An argument of `sizeof` that begins with `*` is a Cpp2
+//   type-id, a pointer type.
+// upstream: reads the `*` as a prefix dereference, which it rejects.
+// upstream-error: prefix '*ptr' dereference is not valid Cpp2
+#include <iostream>
+
+main: () = { std::cout << (sizeof(*int) == sizeof(*char)) << "\n"; }

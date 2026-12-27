@@ -1,0 +1,31 @@
+// Experiment linear with grouping parentheses:
+// `(x)` is `x` (LANGUAGE.md "(x) is grouping"), so `return (g);` and
+// `close(((move b)))` consume a @linear value as `return g;` and
+// `close(move b)` do, and a grouped argument for an lvalue reference, `std::exchange((s), "b")`, is
+// not moved.
+// flags: -experiment=linear
+#include <iostream>
+#include <string>
+#include <utility>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+open: (id: int) -> Handle = { h := Handle(id); return h; }
+reopen: (id: int) -> Handle = { h := open(id); g := move h; return (g); }
+close: (move h: Handle) = {
+    std::cout << "closed " << h.id << "\n";
+    (move h).release();
+}
+replaced: (copy s: std::string) = { std::cout << std::exchange((s), "b") << s << "\n"; }
+
+main: () = {
+    a := open(1);
+    close(move a);
+    b := reopen(2);
+    close(((move b)));
+    replaced("a");
+}

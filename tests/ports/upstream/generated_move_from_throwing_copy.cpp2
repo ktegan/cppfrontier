@@ -1,0 +1,24 @@
+// cppfrontier: prints `caught`. A move function generated from a `throws` copy
+//   constructor is not `noexcept`.
+// upstream: declares the generated move constructor `noexcept`, so the program terminates.
+// upstream-failure: terminate called
+// upstream-failure: std::runtime_error
+#include <iostream>
+#include <stdexcept>
+#include <utility>
+
+X: type = {
+    operator=: (out this) = { }
+    operator=: (out this, that) throws = { throw(std::runtime_error("copy")); }
+}
+
+main: () = {
+    a: X = ();
+    try {
+        b: X = (move a);
+        _ = b;
+    }
+    catch (e: std::runtime_error) {
+        std::cout << "caught\n";
+    }
+}

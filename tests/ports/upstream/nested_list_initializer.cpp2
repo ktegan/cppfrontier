@@ -1,0 +1,12 @@
+// cppfrontier: prints 2. A list inside a list is a nested initializer, `{{"CPU", 10},
+//   {"GPU", 15}}`.
+// upstream: emits each inner list with the comma operator, `{("CPU", 10), ("GPU",
+//   15)}` (#1037).
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+#include <map>
+#include <string>
+main: () = {
+    m: std::map<std::string, int> = (("CPU", 10), ("GPU", 15));
+    std::cout << m.ssize() << "\n";
+}

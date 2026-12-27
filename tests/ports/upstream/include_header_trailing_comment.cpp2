@@ -1,0 +1,7 @@
+// cppfrontier: prints 3. An `#include` of a `.h2` header includes the `.h`, also when a
+//   comment follows it.
+// upstream: changes only a line that ends with `.h2"`, so this one includes the Cpp2.
+// upstream-cpp1-error: does not name a type
+#include <iostream>
+#include "include_header_trailing_comment.h2" // for three
+main: () = { std::cout << three() << "\n"; }

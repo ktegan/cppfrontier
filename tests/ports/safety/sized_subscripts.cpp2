@@ -1,0 +1,58 @@
+// Source: safety.md "Bounds safety": a subscript is bounds-checked when the
+// container has a size and is indexable by an integer (P3081), also without
+// iterators, as `std::bitset` and `grid`; not when it has a `key_type`, as
+// `keyed`, nor when `cpp2::no_subscript_check` says its size() is not its
+// index range, as for `sparse`, whose operator[] takes any index. Upstream
+// checks only a container with random-access iterators.
+#include <bitset>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+throw_violation: (msg: * const char, copy _: std::source_location) = {
+    throw(std::runtime_error(msg));
+}
+
+grid: type = {
+    data: std::vector<int> = (1, 2, 3);
+    operator=: (out this) = { }
+    size: (this) -> std::size_t = data.size();
+    operator[]: (this, i: std::size_t) -> int = {
+        if i < data.size() { return data[i]; }
+        return -1;
+    }
+}
+
+// One element is set; operator[] of any other index is 0.
+sparse: type = {
+    operator=: (out this) = { }
+    size: (this) -> int = 1;
+    operator[]: (this, i: int) -> int = {
+        if i == 5 { return 50; }
+        return 0;
+    }
+}
+template <> struct cpp2::no_subscript_check<sparse> : std::true_type {};
+
+keyed: type = {
+    public key_type: type == int;
+    operator=: (out this) = { }
+    size: (this) -> int = 0;
+    operator[]: (this, key: int) -> int = key * 2;
+}
+
+main: () = {
+    cpp2::bounds_safety.set_handler(throw_violation&);
+    b: std::bitset<8> = (5);
+    i: std::size_t = 9;
+    std::cout << b[2] << "\n";
+    try { std::cout << b[i] << "\n"; }
+    catch (e: std::runtime_error) { std::cout << e.what() << "\n"; }
+    g: grid = ();
+    std::cout << g[1u] << "\n";
+    try { std::cout << g[i] << "\n"; }
+    catch (e: std::runtime_error) { std::cout << e.what() << "\n"; }
+    s: sparse = ();
+    m: keyed = ();
+    std::cout << s[5] << " " << s[0] << " " << m[7] << "\n";
+}

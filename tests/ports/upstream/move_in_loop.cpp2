@@ -1,0 +1,12 @@
+// cppfrontier: warns that `t` is moved again on the next iteration.
+// upstream: moves the moved-from string without a warning.
+// expect-warning: t is moved inside a loop and is used moved-from on the next iteration
+// upstream-output: 1
+// upstream-output: 0
+#include <iostream>
+#include <string>
+take: (move s: std::string) -> std::string = { return s; }
+main: () = {
+    t: std::string = "b";
+    for (1, 2) do (_) { std::cout << take(move t).size() << "\n"; }
+}

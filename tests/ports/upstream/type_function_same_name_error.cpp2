@@ -1,0 +1,8 @@
+// cppfrontier: rejects a type and a function with one name in one scope.
+// upstream: emits both, and the function hides the type.
+// expect-error: 'x' names both a type and a function in one scope
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+x: type = { }
+x: () -> int = 1;
+main: () = { v: x = (); _ = v; std::cout << x() << "\n"; }

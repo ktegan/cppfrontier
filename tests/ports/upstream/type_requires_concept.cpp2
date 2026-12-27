@@ -1,0 +1,13 @@
+// cppfrontier: declares a concept ahead of the types that it constrains.
+// upstream: declares the type with its constraint first (#1388).
+// upstream-cpp1-error: was not declared in this scope
+#include <concepts>
+#include <iostream>
+
+boxed: <T> type requires number<T> = { public v: T = 1; }
+number: <T> concept = std::integral<T>;
+
+main: () = {
+    b: boxed<int> = ();
+    std::cout << b.v << "\n";
+}

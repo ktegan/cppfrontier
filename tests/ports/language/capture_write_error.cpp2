@@ -1,0 +1,30 @@
+// docs/LANGUAGE.md "Functions and parameters": a capture `x$` is a read-only copy.
+// Assigning it, `++`, `--`, `move` and `out` are `capture-write`; Clang rejects
+// a call or a write of a part of it (capture_member_write_error.cpp2).
+// expect-error: (23,31): error: 'n$' is a read-only copy - to change 'n' itself, write 'n&$*' or take it as an 'inout' parameter
+// expect-error: (24,37): error: 'total$' is a read-only copy - to change 'total' itself, write 'total&$*' or take it as an 'inout' parameter
+// expect-error: (25,22): error: 's$' is a read-only copy - to change 's' itself, write 's&$*' or take it as an 'inout' parameter
+// expect-error: (26,34): error: 's$' is a read-only copy, which cannot be moved from - take it as a 'move' parameter, or write 'copy s$'
+// expect-error: (27,35): error: 'n$' is a read-only copy - to change 'n' itself, write 'n&$*' or take it as an 'inout' parameter
+// expect-error: (28,22): error: '(n + total)$' is a read-only copy
+#include <iostream>
+#include <string>
+#include <vector>
+#include <algorithm>
+
+take: (move s: std::string) = { _ = s; }
+set: (out n: int) = { n = 1; }
+main: () = {
+    n: int = 0;
+    total: int = 0;
+    s: std::string = "a";
+    v: std::vector<int> = (1, 2);
+
+    counter := :() -> int = { n$++; return n$; };
+    std::ranges::for_each(v, :(x) = total$ += x);
+    clear := :() = { s$ = ""; };
+    consume := :() = { take(move s$); };
+    initialize := :() = { set(out n$); };
+    other := :() = { (n + total)$ = 2; };
+    std::cout << n << total << s << v.size();
+}

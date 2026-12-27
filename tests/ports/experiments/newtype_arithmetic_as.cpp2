@@ -1,0 +1,16 @@
+// Experiment newtype: `x as T` of a distinct type with an arithmetic
+// underlying type converts to another arithmetic type as its underlying
+// value does, so `c as i64` of a `@newtype<i32>` widens, as `@enum` values
+// do; a narrowing `c as i16` is rejected, as `i as i16` is for an `i32 i`.
+// flags: -experiment=newtype
+#include <iostream>
+
+Count: @newtype<i32> type = { }
+Ratio: @quantity<float> type = { }
+
+main: () = {
+    c := 7 as Count;
+    r := 2.5f as Ratio;
+    std::cout << (c as i32) << " " << (c as i64) << " " << (c as u64) << "\n";
+    std::cout << (r as float) << " " << (r as double) << "\n";
+}

@@ -1,0 +1,12 @@
+// Source: hello-world.md "Order-independent by default": a type that names
+// a later type that holds it only in a std::vector, std::list or
+// std::forward_list, which may hold it incomplete, moves that type ahead.
+tree: type = {
+    public kids: std::vector<node> = ();
+    public operator=: (out this) = { }
+    public count: (this) -> int = kids.ssize();
+    public k: int == node::w + leaf::w;
+}
+node: type = { public w: int == 7; public parent: std::list<tree> = (); }
+leaf: type = { public w: int == 1; public all: std::forward_list<tree> = (); }
+main: () = { std::cout << tree().count() << tree::k << "\n"; }

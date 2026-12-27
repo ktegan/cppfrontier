@@ -1,0 +1,111 @@
+// Experiment typed-throws (docs/EXPERIMENTS.md): function types that throw(E),
+// named return values, and postconditions, which only a returned value checks.
+// flags: -experiment=typed-throws -experiment=defer
+// cxx-std: c++23
+#include <expected>
+#include <functional>
+#include <iostream>
+#include <source_location>
+#include <string>
+digit: (c: char) throws(std::string) -> int = {
+    if c < '0' || c > '9' { throw("not a digit"); }
+    return c - '0';
+}
+
+// Function types.
+fn: type == (c: char) throws(std::string) -> int;
+apply: (f: *(c: char) throws(std::string) -> int, c: char) throws(std::string) -> int = f(c)? + 1;
+run: (f: std::function<(c: char) throws(std::string) -> int>, c: char) throws(std::string) -> int = f(c)?;
+act: (f: std::function<(x: int) throws(std::string) -> void>, x: int) throws(std::string) = f(x)?;
+
+// Named returns.
+split: (s: std::string) throws(std::string) -> (first: int, rest: std::string = "none") = {
+    if s.empty() { throw("empty"); }
+    first = digit(s[0])?;
+    rest = s.substr(1);
+}
+one: (s: std::string) throws(std::string) -> (r: std::string) = {
+    if s == "x" { throw("one x"); }
+    r = s + "!";
+    return;
+}
+gen: <T> (x: T) throws(int) -> (a: T, b: T) = {
+    if x == T() { throw(7); }
+    a = x;
+    b = x;
+}
+always: () throws(int) -> (a: int) = { throw(1); }
+both: (b: bool) throws(int) -> (a: int, c: int) = {
+    if b { throw(1); }
+    else { throw(2); }
+}
+
+// Postconditions, which an error skips.
+positive: (inout n: int) throws(std::string) -> int post(n > 0, "n > 0") = {
+    n = -1;
+    if true { throw("negative"); }
+    return n;
+}
+passes: (inout n: int, c: char) throws(std::string) -> int post(n > 0, "n > 0") = {
+    n = -1;
+    d := digit(c)?;
+    n = d + 1;
+    return d;
+}
+expr: (c: char) throws(std::string) -> int post(c == '1', "c") = digit(c)?;
+noval: (inout n: int, c: char) throws(std::string) post(n == 1, "noval") = {
+    _ = digit(c)?;
+    n = 1;
+}
+named_post: (c: char) throws(std::string) -> (r: int) post(r >= 5, "r >= 5") = {
+    r = digit(c)?;
+}
+deferred: (inout n: int, c: char) throws(std::string) -> (r: int, q: int = 3) post(n == 9 && r > 0, "deferred") = {
+    defer n = 9;
+    r = digit(c)?;
+    if r == 7 { throw("seven"); }
+}
+
+// A function expression has its own errors and postconditions.
+nested: (inout n: int) throws(std::string) -> int post(n == 2, "nested") = {
+    g := :(x: int) throws(std::string) -> int = { if x == 0 { throw("inner"); } return x; };
+    if g(0).has_value() { throw("not here"); }
+    n = 3;
+    return g(n)?;
+}
+
+s: type = {
+    n: int = 1;
+    operator=: (out this) = { }
+    f: (this, c: char) throws(std::string) -> (a: int, b: int) post(a > 0, "a > 0") = {
+        a = digit(c)?;
+        b = n;
+    }
+}
+
+show: <T> (r: std::expected<T, std::string>, what: std::string) = {
+    if r.has_value() { std::cout << "(what)$ ok\n"; } else { std::cout << "(what)$ error (r.error())$\n"; }
+}
+handler: (msg: * const char, copy _: std::source_location) = { std::cout << "violation (msg)$\n"; }
+
+main: () = {
+    _ = cpp2::cpp2_default.set_handler(handler&);
+    p: *fn = digit&;
+    show(p('4'), "p"); show(apply(digit&, 'x'), "apply"); show(run(digit&, '5'), "run");
+    show(act(:(x: int) throws(std::string) = { if x == 0 { throw("zero"); } }, 0), "act");
+    a := split("3bc"); std::cout << a.value().first << a.value().rest << "\n";
+    show(split(""), "split"); show(split("x"), "split");
+    std::cout << one("a").value() << " " << one("x").error() << "\n";
+    std::cout << gen(3).value().b << gen(0).error() << always().error() << both(false).error() << "\n";
+    n := 5;
+    show(positive(n), "positive");
+    show(passes(n, 'x'), "passes"); show(passes(n, '2'), "passes");
+    show(expr('x'), "expr"); show(expr('1'), "expr"); show(expr('2'), "expr");
+    show(noval(n, 'x'), "noval"); show(noval(n, '1'), "noval");
+    show(named_post('x'), "named_post"); show(named_post('6'), "named_post"); show(named_post('2'), "named_post");
+    show(deferred(n, 'x'), "deferred"); show(deferred(n, '7'), "deferred"); show(deferred(n, '2'), "deferred"); show(deferred(n, '0'), "deferred"); std::cout << n << "\n";
+    show(nested(n), "nested"); std::cout << n << "\n";
+    show(s().f('x'), "s.f"); show(s().f('0'), "s.f");
+    g := :(x: int) throws(std::string) -> (r: int) = { if x == 0 { throw("zero"); } r = x; };
+    show(g(0), "g"); show(g(1), "g");
+}

@@ -1,0 +1,12 @@
+// A number begins with a digit, as upstream lexes it: '.5' is a '.' before 5.
+// expect-error: (7,16): error: a number begins with a digit - write '0.5'
+// expect-error: (8,20): error: a number begins with a digit - write '0.5e3'
+// expect-error: (9,21): error: a number begins with a digit - write '0.25f'
+// expect-error: (10,25): error: '.' must be followed by a member name
+f: (x: double) -> double = x;
+a: () = { x := .5; }
+b: () = { x := 1 + .5e3; }
+c: () = { x := f(1, .25f); }
+d: () = { y := 1; x := y.5; }
+
+main: () = { }

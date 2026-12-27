@@ -1,0 +1,56 @@
+// Source: written for cppfrontier. @autodiff types in a namespace that is
+// reopened: the types call functions, read a `==` constant and use a type
+// declared in other blocks of the namespace, before and after them, and
+// `exp` declared in
+// another block is the function a call names, not the special function.
+// The derivatives are checked against central finite differences.
+#include <cmath>
+#include <iostream>
+
+n: namespace = {
+    exp: (a: double) -> (s: double) = { s = a * 3.0 + a * a; }
+    scale: double == 1.5;
+    twice: (a: double) -> (s: double) = { s = a * 2.0; }
+}
+
+n: namespace = {
+    fw: @autodiff type = {
+        f: (x: double) -> (r: double) = { r = exp(x) * x * scale; }
+        g: (x: double) -> (r: double) = { r = twice(x) * cube(x); }
+        h: (x: double) -> (r: double) = {
+            p: point = ();
+            p.x = x;
+            r = p.x * x;
+        }
+    }
+    rv: @autodiff<"reverse"> type = {
+        f: (x: double) -> (r: double) = { r = exp(x) * x * scale; }
+        g: (x: double) -> (r: double) = { r = twice(x) * cube(x); }
+    }
+}
+
+n: namespace = {
+    cube: (a: double) -> (s: double) = { s = a * a * a; }
+    point: type = { public x: double = 0.0; }
+}
+
+main: () = {
+    h := 1e-6;
+    for (0.5, 2.0) do (x) {
+        fd_f := (n::fw::f(x + h) - n::fw::f(x - h)) / (2.0 * h);
+        fd_g := (n::fw::g(x + h) - n::fw::g(x - h)) / (2.0 * h);
+        fd_h := (n::fw::h(x + h) - n::fw::h(x - h)) / (2.0 * h);
+        std::cout << "fw " << x << ": " << (std::abs(n::fw::f_d(x, 1.0).r_d - fd_f) < 1e-5)
+                  << (std::abs(n::fw::g_d(x, 1.0).r_d - fd_g) < 1e-5)
+                  << (std::abs(n::fw::h_d(x, 1.0).r_d - fd_h) < 1e-5) << "\n";
+        x_b := 0.0;
+        r_b := 1.0;
+        _ = n::rv::f_b(x, x_b, r_b);
+        std::cout << "rv " << x << ": " << (std::abs(x_b - fd_f) < 1e-5);
+        x_b = 0.0;
+        r_b = 1.0;
+        _ = n::rv::g_b(x, x_b, r_b);
+        _ = r_b;
+        std::cout << (std::abs(x_b - fd_g) < 1e-5) << "\n";
+    }
+}

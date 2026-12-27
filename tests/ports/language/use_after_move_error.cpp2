@@ -1,0 +1,12 @@
+// Source: LANGUAGE.md "Moves": a read of a name after `move` before it is
+// assigned again is an error.
+// errors-from: clang
+// expect-error: (11,18): error: s was moved on line 10 and is used here
+#include <iostream>
+#include <string>
+take: (move s: std::string) = { std::cout << s << "\n"; }
+main: () = {
+    s: std::string = "s";
+    take(move s);
+    std::cout << s << "\n";
+}

@@ -1,0 +1,49 @@
+// Experiment trait: associated constants, `sides: const int;`, one with a
+// default, which may use the others, of a type's own implementation, of one
+// from outside, of a generic trait and with an associated type.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <string>
+#include <string_view>
+Shape: @trait type = {
+    sides: const int;
+    twice: int == sides * 2;
+    label: const std::string_view;
+    area: (this) -> double;
+    describe: (this) -> std::string = "(label)$ (sides)$ (twice)$";
+}
+Square: @impl<Shape> type = {
+    sides: int == 4;
+    label: std::string_view == "square";
+    area: (this) -> double = 1.0;
+}
+Triangle: type = { }
+Triangle_shape: @impl<Shape, Triangle> type = {
+    sides: int == 3;
+    twice: int == 7;
+    label: std::string_view == "triangle";
+    area: (_: Triangle) -> double = 0.5;
+}
+corners: <T: Shape> (_: T) -> int = {
+    static_assert(T::twice > T::sides);
+    return T::sides;
+}
+Corners: @struct <T: Shape> type = { of: std::array<int, T::sides> = (); }
+
+Bounded: @trait <T> type = { low: const T; high: const T; }
+Percent: type = { }
+Percent_bounds: @impl<Bounded<int>, Percent> type = { low: int == 0; high: int == 100; }
+span_of: <P: Bounded<int>> () -> int = P::high - P::low;
+
+Num: @trait type = { Wide: type; zero: const Wide; }
+Num_int: @impl<Num, int> type = { Wide: type == long; zero: long == 0; }
+start: <N: Num> () -> N::Wide = N::zero;
+
+main: () = {
+    std::cout << corners(Square()) << corners(Triangle()) << "\n";
+    std::cout << Square().describe() << ", " << Triangle().describe() << "\n";
+    std::cout << Square::sides << Square::twice << Triangle::sides << Triangle::twice << "\n";
+    held: Corners<Triangle> = ();
+    std::cout << held.of.size() << " " << span_of<Percent>() << " " << start<int>() << "\n";
+}

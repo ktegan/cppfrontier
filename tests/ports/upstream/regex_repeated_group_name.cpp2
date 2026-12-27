@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. A name that several groups have refers to the leftmost one
+//   that is set, as in Perl.
+// upstream: prints 0. It refers to the first group of the name.
+// upstream-output: 0
+#include <iostream>
+S: @regex type = { regex := R"((?:(?<n>a)|(?<n>b))\k<n>)"; }
+main: () = { s: S = (); std::cout << s.regex.search("bb").matched << "\n"; }

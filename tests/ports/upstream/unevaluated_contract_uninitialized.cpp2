@@ -1,0 +1,13 @@
+// cppfrontier: prints 1. An `unevaluated` contract is only parsed, so it may name an
+//   uninitialized local.
+// upstream: reports the read of `x`.
+// upstream-error: local variable x is used before it was initialized
+#include <iostream>
+f: () -> int
+= {
+    x: int;
+    assert<unevaluated>(x > 0);
+    x = 1;
+    return x;
+}
+main: () = { std::cout << f() << "\n"; }

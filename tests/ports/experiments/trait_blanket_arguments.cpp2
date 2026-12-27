@@ -1,0 +1,13 @@
+// Experiment trait: `@impl<Into<U>, T>` for each `T` that a `From<T>` can be made from,
+// whose `U` the call tells.
+// flags: -experiment=trait
+From: @trait <T> type = { from: (x: T) -> Self; }
+Into: @trait <T> type = { into: (this) -> T; }
+Into_from: @impl<Into<U>, T> <U: From<T>, T> type = { into: (x: T) -> U = U::from(x); }
+M: @struct @impl<From<int>> @impl<From<std::string>> type = {
+    s: std::string = "";
+    from: (x: int) -> M = M("i(x)$");
+    from: (x: std::string) -> M = M("s" + x);
+}
+take: <T: Into<M>> (x: T) -> std::string = x.into().s;
+main: () = { std::cout << 3.into<M>().s << take(4) << take(std::string("q")) << "\n"; }

@@ -1,0 +1,29 @@
+// Source: Cpp1 [class.member.lookup]: in a member function, a name that the
+// type does not declare is looked up in its bases before the enclosing
+// namespace. A base's nested alias `Small` hides the concept `Small` declared
+// at namespace scope, so `x is Small` tests the alias type, `T is Small`
+// queries it, and `D::k` names the base's constant; a member the derived type
+// declares hides the base's. Upstream emits the concept test, which does not
+// compile.
+Small: <T> concept = sizeof(T) <= 2u;
+B: type = {
+    Small: type == int;
+    k: int == 3;
+    name: (this) -> std::string = "B";
+}
+D: type = {
+    this: B = ();
+    tests: (this, x: _) -> bool = x is Small;
+    query: <T> (this) -> bool = T is Small;
+    name: (this) -> std::string = "D";
+}
+E: type = {
+    this: D = ();
+    tests: (this, x: _) -> bool = x is Small;
+}
+main: () = {
+    d: D = ();
+    std::cout << d.tests(1) << d.tests('a') << d.query<int>() << d.query<char>() << "\n";
+    e: E = ();
+    std::cout << e.tests(1) << e.tests('a') << " " << D::k << E::k << " " << e.name() << "\n";
+}

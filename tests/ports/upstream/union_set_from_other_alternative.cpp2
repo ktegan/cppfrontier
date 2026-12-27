@@ -1,0 +1,16 @@
+// cppfrontier: prints the name. `set_names` makes the new value before it destroys the
+//   name that its argument refers to.
+// upstream: destroys the name first, and then reads it.
+// upstream-failure: AddressSanitizer
+#include <iostream>
+#include <string>
+#include <vector>
+
+U: @union type = { name: std::string; names: std::vector<std::string>; }
+
+main: () = {
+    u: U = ();
+    u.set_name("a string too long to be stored in place");
+    u.set_names(1u, u.name());
+    std::cout << u.names()[0] << "\n";
+}

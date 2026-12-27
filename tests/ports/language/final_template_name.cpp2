@@ -1,0 +1,9 @@
+// Source: declarations.md "Names" and types.md "final": `final` marks a type
+// only before `type`, so `final<int>` after a `:` names a template `final`.
+final: <T> type = { public v: T = (); }
+E: type = { public a: final<int> = (); }
+main: () = {
+    x: final<int> = ();
+    x.v = 4;
+    std::cout << x.v << " " << E().a.v << "\n";
+}

@@ -1,0 +1,13 @@
+// cppfrontier: prints 3. In `b.get<3>()`, a `get` that is an object can only be a
+//   member of `b`, so this is a member call.
+// upstream: also emits the call `get<3>(b)`, where `get` names the object.
+// upstream-cpp1-error: token
+#include <iostream>
+
+box: type = { get: <N: int> (this) -> int = N; }
+
+main: () = {
+    b: box = ();
+    get: int = b.get<3>();
+    std::cout << get << "\n";
+}

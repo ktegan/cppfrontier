@@ -1,0 +1,190 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a bouncing-body simulation in nested namespaces: a
+// @value vector type with member and free operators, @enum<u8> with given
+// values, @flag_enum, inspect over an enum and a variant, a pointer to a
+// vector element, preconditions with interpolated messages, a postcondition
+// with a $ capture and one on a named return value, an inout range loop
+// with continue, a function template with a deduced return type that calls
+// itself, and a template with a precondition before its requires clause.
+// Upstream: an inspect initializing a declared object, and a postcondition
+// on a named return value, which upstream reports as a use before
+// initialization.
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <span>
+#include <string>
+#include <variant>
+#include <vector>
+
+sim: namespace = {
+
+geo: namespace = {
+
+vec2: @value type = {
+    public x: double = 0.0;
+    public y: double = 0.0;
+
+    operator=: (out this, x_: double, y_: double) = { x = x_; y = y_; }
+
+    operator+: (this, o: vec2) -> vec2 = (x + o.x, y + o.y);
+    operator-: (this, o: vec2) -> vec2 = (x - o.x, y - o.y);
+    operator*: (this, k: double) -> vec2 = (x * k, y * k);
+    operator+=: (inout this, o: vec2) -> forward vec2 = { x += o.x; y += o.y; return this; }
+    operator-: (this) -> vec2 = (-x, -y);
+
+    length: (this) -> double = std::hypot(x, y);
+    dot: (this, o: vec2) -> double = x * o.x + y * o.y;
+}
+
+operator*: (k: double, v: vec2) -> vec2 = v * k;
+
+to_string: (v: vec2) -> std::string = {
+    s: std::ostringstream = ();
+    s << std::fixed << std::setprecision(2) << "(" << v.x << ", " << v.y << ")";
+    return s.str();
+}
+
+}
+
+material: @enum<u8> type = {
+    rubber := 1;
+    steel;
+    glass := 10;
+}
+
+flags: @flag_enum<u8> type = {
+    fixed;
+    charged;
+    tracked;
+}
+
+body: @value type = {
+    public pos: geo::vec2 = ();
+    public vel: geo::vec2 = ();
+    public mass: double = 1.0;
+    public mat: material = material::rubber;
+    public f: flags = flags::none;
+
+    operator=: (out this, p: geo::vec2, v: geo::vec2, m: double, mt: material, fl: flags)
+        pre(m > 0.0, "a body has positive mass")
+    = {
+        pos = p;
+        vel = v;
+        mass = m;
+        mat = mt;
+        f = fl;
+    }
+
+    restitution: (this) -> double = {
+        return inspect mat -> double {
+            is (material::rubber) = 0.9;
+            is (material::steel) = 0.5;
+            is _ = 0.1;
+        };
+    }
+
+    kinetic: (this) -> (e: double)
+        post(e >= 0.0)
+    = {
+        e = 0.5 * mass * vel.dot(vel);
+    }
+}
+
+force: type == std::variant<std::monostate, geo::vec2, double>;
+
+world: type = {
+    public bodies: std::vector<body> = ();
+    gravity: geo::vec2 = (0.0, -9.8);
+    floor_y: double = 0.0;
+    public bounces: int = 0;
+
+    operator=: (out this, g: geo::vec2) = { gravity = g; }
+
+    apply: (inout this, i: int, fo: force)
+        pre(0 <= i && i < bodies.ssize(), "body index (i)$ out of range")
+    = {
+        b: _ = bodies[i]&;
+        if (b*.f & flags::fixed) == flags::fixed { return; }
+        dv: geo::vec2 = inspect fo -> geo::vec2 {
+            is geo::vec2 = (fo as geo::vec2) * (1.0 / b*.mass);
+            is double = geo::vec2(0.0, fo as double);
+            is _ = geo::vec2();
+        };
+        b*.vel += dv;
+    }
+
+    step: (inout this, dt: double)
+        pre(dt > 0.0)
+        post(bounces >= bounces$)
+    = {
+        for bodies do (inout b) {
+            if (b.f & flags::fixed) == flags::fixed { continue; }
+            b.vel += gravity * dt;
+            b.pos += b.vel * dt;
+            if b.pos.y < floor_y {
+                b.pos.y = floor_y + (floor_y - b.pos.y);
+                b.vel.y = -b.vel.y * b.restitution();
+                bounces++;
+            }
+        }
+    }
+
+    energy: (this) -> double = {
+        total := 0.0;
+        for bodies do (b) { total += b.kinetic() + b.mass * 9.8 * b.pos.y; }
+        return total;
+    }
+}
+
+// Sum of a span by halving, with a deduced return type.
+halving_sum: <T> (xs: std::span<const T>) -> _ = {
+    if xs.size() == 0 { return T(); }
+    if xs.size() == 1 { return xs[0]; }
+    mid := xs.size() / 2;
+    return halving_sum(xs.first(mid)) + halving_sum(xs.subspan(mid));
+}
+
+mean: <T> (xs: std::vector<T>) -> T
+    pre(!xs.empty())
+    requires std::is_floating_point_v<T>
+= halving_sum(std::span<const T>(xs)) / T(xs.ssize());
+
+}
+
+main: () = {
+    using sim::geo::vec2;
+    w: sim::world = (vec2(0.0, -10.0));
+    w.bodies.push_back(:sim::body = (vec2(0.0, 10.0), vec2(1.0, 0.0), 2.0, sim::material::rubber, sim::flags::tracked));
+    w.bodies.push_back(:sim::body = (vec2(5.0, 5.0), vec2(), 1.0, sim::material::steel, sim::flags::charged | sim::flags::tracked));
+    w.bodies.push_back(:sim::body = (vec2(9.0, 0.0), vec2(), 50.0, sim::material::glass, sim::flags::fixed));
+
+    w.apply(1, :sim::force = vec2(3.0, 0.0));
+    w.apply(0, :sim::force = 4.0);
+    w.apply(2, :sim::force = vec2(100.0, 100.0));
+    w.apply(1, :sim::force = ());
+
+    e0 := w.energy();
+    for 1 ..= 300 do (t) {
+        w.step(0.01);
+        if t % 100 == 0 {
+            std::cout << "t=" << t << ":";
+            for w.bodies do (b) { std::cout << " " << sim::geo::to_string(b.pos); }
+            std::cout << " bounces " << w.bounces << "\n";
+        }
+    }
+    std::cout << "energy lost: " << (e0 > w.energy()) << "\n";
+
+    for w.bodies do (b) {
+        std::cout << b.mat.to_string() << " " << b.f.to_string() << " e=" << b.restitution()
+                  << " k>=0 " << (b.kinetic() >= 0.0) << "\n";
+    }
+
+    xs: std::vector<double> = (1.0, 2.0, 3.0, 4.0, 5.0);
+    std::cout << "mean " << sim::mean(xs) << "\n";
+    is_: std::vector<int> = (4, 5, 6);
+    std::cout << "sum " << sim::halving_sum(std::span<const int>(is_)) << "\n";
+    v := vec2(3.0, 4.0);
+    std::cout << sim::geo::to_string(-(2.0 * v) + v) << " " << v.length() << "\n";
+    std::cout << w.bodies.size() << " bodies\n";
+}

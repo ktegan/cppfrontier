@@ -1,0 +1,31 @@
+// Experiment trait: associated types with functions without `this`, and each
+// way to pass and return.
+// flags: -experiment=trait
+Make: @trait type = { make: () -> Self; tag: (this) -> int; }
+Source: @trait type = { Item: Make; seed: () -> int; item: (this) -> Item = Item::make(); }
+A: @struct @impl<Make> type = { v: int = 0; make: () -> A = A(5); tag: (this) -> int = v; }
+Mi: @impl<Make, int> type = { make: () -> int = 9; tag: (x: int) -> int = x; }
+S: @struct @impl<Source> type = { Item: type == A; seed: () -> int = 3; }
+S2: @struct @impl<Source> type = { Item: type == int; seed: () -> int = 4; }
+f: <X: Source> (x: X) -> int = { y: X::Item = X::Item::make(); return y.tag() + X::seed() * 100 + x.item().tag() * 1000; }
+Box: @struct @impl<Make> <T: Make> type = { v: T; make: () -> Box = Box(T::make()); tag: (this) -> int = v.tag() + 1; }
+Reg: @trait type = {
+    log: (inout s: std::string, copy n: int);
+    get: () -> forward int;
+    put: (out r: int);
+    twice: (inout s: std::string) = { log(s, 1); log(s, 2); }
+}
+R: @struct @impl<Reg> type = { log: (inout s: std::string, copy n: int) = { s += "r(n)$"; } get: () -> forward int = g; put: (out r: int) = { r = 8; } }
+Rd: @impl<Reg, double> type = { log: (inout s: std::string, copy n: int) = { s += "d(n)$"; } get: () -> forward int = g; put: (out r: int) = { r = 6; } }
+g: int = 1;
+use: <T: Reg> () -> std::string = {
+    s: std::string = "";
+    T::twice(s);
+    T::get() = 77;
+    k: int;
+    T::put(out k);
+    return s + "(k)$";
+}
+main: () = {
+    std::cout << f(S()) << " " << f(S2()) << " " << Box<Box<int>>::make().tag() << " " << use<R>() << use<double>() << g << "\n";
+}

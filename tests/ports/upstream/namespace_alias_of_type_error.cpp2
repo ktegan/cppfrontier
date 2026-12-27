@@ -1,0 +1,8 @@
+// cppfrontier: rejects a namespace alias that names a type.
+// upstream: emits it, and Cpp1 rejects it.
+// expect-error: a namespace alias names a namespace, and 'X' is not one
+// upstream-cpp1-error: is not a namespace-name
+X: type = { }
+A: namespace == X;
+
+main: () = { }

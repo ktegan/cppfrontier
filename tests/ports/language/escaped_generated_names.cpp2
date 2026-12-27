@@ -1,0 +1,30 @@
+// Source: common.md "Identifiers" (`__identifier__`) and metafunctions.md:
+// an escaped contextual word or Cpp1 keyword names a type, member,
+// enumerator, alternative, parameter or namespace that generated code
+// declares or uses, as `@enum`, `@union`, `@struct`, `@hashable`, a function
+// type's parameter and a namespace alias do.
+__identifier__copy: type == u8;
+__identifier__inspect: @enum<__identifier__copy> type = { __identifier__is; __identifier__type; }
+u: @union type = { __identifier__in: int; __identifier__inspect: std::string; }
+__identifier__and: @union type = { n: int; }
+s: @struct type = { __identifier__inspect: int = 1; __identifier__type: int = 2; }
+h: @hashable type = { public __identifier__is: int = 3; }
+walk: (visit: *(key: int, __identifier__not: int) -> void) = visit(1, 2);
+show: (a: int, b: int) = { std::cout << a << b << " "; }
+__identifier__type: namespace = { k: int == 9; }
+alias: namespace == __identifier__type;
+main: () = {
+    e := __identifier__inspect::__identifier__type;
+    std::cout << e.to_string() << " " << sizeof(e) << " ";
+    v: u = ();
+    v.set_inspect("c");
+    std::cout << v.is_inspect() << v.__identifier__inspect() << " ";
+    a: __identifier__and = ();
+    a.set_n(4);
+    std::cout << a.n() << " ";
+    x: s = (5, 6);
+    std::cout << x.__identifier__inspect << x.__identifier__type << " ";
+    std::cout << (h().hash() == h().hash()) << " ";
+    walk(show&);
+    std::cout << alias::k << "\n";
+}

@@ -1,0 +1,22 @@
+// Source: functions.md named return values: `return;` returns the named
+// values. The generated Cpp1 names them at the return, so a local or
+// parameter there that hides one would be returned in its place, as upstream
+// does (`f` returns 5). Hiding is accepted where no `return;` sees it
+// (`named_return_hidden` port).
+// expect-error: (11,40): error: 'return;' returns named return value r, which a local or parameter of the same name hides here - rename that local or parameter
+// expect-error: (15,42): error: 'return;' returns named return value s, which a local
+// expect-error: (19,26): error: 'return;' returns named return value r, which a local
+f: () -> (r: std::optional<int>) = {
+    r = 1;
+    (copy r: std::optional<int> = 5) { return; }
+}
+g: (b: bool) -> (r: int, s: int) = {
+    r = 1; s = 2;
+    for (7, 8) do (s) { if b && s == 8 { return; } }
+}
+main: () = {
+    l := :() -> (r: int) = {
+        r = 4; { r := 5; return; }
+    };
+    std::cout << f().value() << g(true).r << l() << "\n";
+}

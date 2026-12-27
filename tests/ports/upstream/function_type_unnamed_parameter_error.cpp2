@@ -1,0 +1,12 @@
+// cppfrontier: rejects a function type's parameter without a name.
+// upstream: emits the type as the parameter's name, which does not compile.
+// expect-error: a function type's parameter is 'name: type' or 'name...: type'
+// upstream-cpp1-error: before
+// upstream-cpp1-error: int
+// upstream-cpp1-error: parameter not permitted in this context
+g: (x: int) -> int = x;
+
+main: () = {
+    f: *(int) -> int = g&;
+    _ = f(1);
+}

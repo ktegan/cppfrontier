@@ -1,0 +1,10 @@
+// The types of the dangling_view_header_type port: a token views its
+// source, and an error owns its message.
+lexing: namespace = {
+    token: @struct type = { text: std::string_view; }
+    error: @struct type = { line: int; message: std::string; }
+    next: (source: std::string_view, at: int) -> std::expected<token, error> = {
+        if at >= source.ssize() { return std::unexpected(error(at, "end of input")); }
+        return token(source.substr(unchecked_narrow<std::size_t>(at), 1));
+    }
+}

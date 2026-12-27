@@ -1,0 +1,11 @@
+// cppfrontier: prints 1. A `u8` promotes to `int`, which holds all its values, so
+//   comparing it with an `int` is not a mixed-sign comparison.
+// upstream: rejects any signed and unsigned type in the Cpp1.
+// upstream-cpp1-error: mixed signed/unsigned
+#include <iostream>
+
+main: () = {
+    a: u8 = 5;
+    b: int = 6;
+    std::cout << (a < b) << "\n";
+}

@@ -1,0 +1,37 @@
+// Source: metafunctions.md "union": an alternative's name cannot start with
+// 'is_' or 'set_', which its accessors use, but a member function is no
+// alternative, so 'is_small' and 'set_default' are ordinary functions of the
+// union, as upstream. A union in a template and a reopened namespace calls
+// them on its alternatives.
+ns: namespace = {
+    number: @union type = {
+        whole: int;
+        real: double;
+        is_small: (this) -> bool = (is_whole() && whole() < 10) || (is_real() && real() < 10.0);
+        set_default: (inout this) = set_whole(0);
+        set_scaled: (inout this, k: double) = {
+            if is_whole() { set_real(whole() * k); }
+        }
+    }
+}
+ns: namespace = {
+    slot: @union <T: type> type = {
+        held: T;
+        none: bool;
+        is_held_value: (this, v: T) -> bool = is_held() && held() == v;
+        set_empty: (inout this) = set_none(true);
+    }
+}
+main: () = {
+    n: ns::number = ();
+    n.set_default();
+    std::cout << n.is_whole() << n.is_small() << " ";
+    n.set_whole(4);
+    n.set_scaled(5.5);
+    std::cout << n.is_real() << n.real() << n.is_small() << "\n";
+    s: ns::slot<std::string> = ();
+    s.set_held("k");
+    std::cout << s.is_held_value("k") << s.is_held_value("j") << " ";
+    s.set_empty();
+    std::cout << s.is_none() << s.is_held_value("k") << "\n";
+}

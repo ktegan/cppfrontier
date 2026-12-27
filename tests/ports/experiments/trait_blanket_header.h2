@@ -1,0 +1,5 @@
+// Included by trait_blanket_header.cpp2.
+Area: @trait type = { area: (this) -> double; }
+Describe: @trait type = { describe: (this) -> std::string; }
+Describe_area: @impl<Describe, T> <T: Area> type = { describe: (x: T) -> std::string = "area (x.area())$"; }
+Area_list: @impl<Area, std::vector<T>> <T: Area> type = { area: (v: std::vector<T>) -> double = { r: double = 0; for v do (e) { r += e.area(); } return r; } }

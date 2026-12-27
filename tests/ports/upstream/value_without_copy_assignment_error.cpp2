@@ -1,0 +1,18 @@
+// cppfrontier: rejects a `@value` type that declares its copy constructor and a move
+//   function but no copy assignment, which the move function keeps from being generated.
+// upstream: translates it, though the type cannot be assigned.
+// expect-error: this type is not copy assignable
+// upstream-output: 0
+#include <iostream>
+#include <type_traits>
+
+X: @value type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { n = that.n; }
+    operator=: (out this, move that) = { n = that.n; }
+}
+
+main: () = {
+    std::cout << std::is_copy_assignable_v<X> << "\n";
+}

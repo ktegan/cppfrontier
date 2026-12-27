@@ -1,0 +1,22 @@
+// cppfrontier: `@sealed` closes a polymorphic hierarchy to its own scope, and
+// an `inspect` that names every derived type needs no `is _`.
+// upstream: has no such metafunction.
+// upstream-error: unrecognized metafunction name: sealed
+#include <iostream>
+
+Payment: @sealed @polymorphic_base type = {
+    operator=: (out this) = {}
+}
+Card: type = { this: Payment = (); operator=: (out this) = {} }
+Cash: type = { this: Payment = (); operator=: (out this) = {} }
+
+fee: (p: Payment) -> int = inspect p -> int {
+    is Card = 2;
+    is Cash = 0;
+};
+
+main: () = {
+    card: Card = ();
+    cash: Cash = ();
+    std::cout << fee(card) << " " << fee(cash) << "\n";
+}

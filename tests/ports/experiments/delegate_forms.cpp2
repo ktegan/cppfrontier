@@ -1,0 +1,49 @@
+// Experiment delegate (docs/EXPERIMENTS.md): a forwarding function calls the
+// member through `this`, so a parameter named like the member does not hide
+// it; its types mean what they mean in the member's type, as a nested alias,
+// a type of the member type's namespace, the member type itself, or the struct
+// of named return values, which a function template's takes its template
+// arguments; a function template forwards its template arguments and a
+// function its arguments, also unnamed ones (`_`, `<_>`).
+// flags: -experiment=delegate
+#include <iostream>
+
+lib: namespace = {
+    Point: @value type = { public x: i32 = 0; }
+    Counter: type = {
+        Kind: type == i32;
+        n: Kind = 0;
+        operator=: (out this) = { }
+        add: (inout this, counter: Kind) = { n += counter; }
+        get: (this) -> Kind = n;
+        sum: (this, other: Counter) -> Kind = n + other.n;
+        at: (this, p: Point) -> Point = { r := p; r.x += n; return r; }
+        pair: (this) -> (a: i32, b: i32) = { a = n; b = n * 2; }
+        conv: <T> (this) -> T = T(n);
+        show: <T> (this, x: T) -> T = x;
+        tpair: <T> (this, x: T) -> (a: T, b: i32) = { a = x; b = n; }
+        tone: <T> (this, x: T) -> (a: T) = { a = x + n; }
+        anon: <_> (this, _: i32) -> (a: i32, b: i32) = { a = 1; b = n; }
+        count: <Ts...> (this, xs...: Ts) -> (a: i32, b: i32) = { a = sizeof...(xs); b = n; }
+    }
+}
+
+app: namespace = {
+    Service: @delegate<counter> type = {
+        counter: lib::Counter = ();
+        operator=: (out this) = { }
+    }
+}
+
+main: () -> int = {
+    s: app::Service = ();
+    s.add(3);
+    p := s.pair();
+    std::cout << s.get() << " " << s.at(lib::Point()).x << " " << p.a << p.b << " "
+              << s.conv<i64>() << " " << s.show(2.5) << " " << s.sum(lib::Counter()) << "\n";
+    tp := s.tpair(1.5);
+    an := s.anon<bool>(7);
+    co := s.count(1, 'c');
+    std::cout << tp.a << tp.b << " " << s.tone(2) << " " << an.a << an.b << " " << co.a << co.b << "\n";
+    return 0;
+}

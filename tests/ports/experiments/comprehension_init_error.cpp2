@@ -1,0 +1,15 @@
+// Experiment comprehension (docs/EXPERIMENTS.md): the guard and value of a
+// for-comprehension are evaluated once per element, so initializing a
+// deferred local there is rejected; an `out` argument of an initialized
+// local is accepted.
+// flags: -experiment=comprehension
+// expect-error: comprehension_init_error.cpp2(14,39): error: local variable w cannot be initialized inside a comprehension, whose guard and value are evaluated once per element
+#include <vector>
+init: (out x: int, e: int) -> int = { x = e; return e; }
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    w: int;
+    z: int = 0;
+    qs := for v do (e) yield init(out z, e);
+    ps := for v do (e) yield init(out w, e);
+}

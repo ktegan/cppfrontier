@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. The value after 0x10 is 17.
+// upstream: computes values only from decimal literals, and rejects an implied value
+//   after another.
+// upstream-error: enumerators with non-numeric values must come after all default and numeric values
+#include <iostream>
+E: @enum type = { a := 0x10; b; }
+main: () = { std::cout << (E::b.get_raw_value() == 17) << "\n"; }

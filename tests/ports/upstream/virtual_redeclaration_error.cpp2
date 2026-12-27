@@ -1,0 +1,21 @@
+// cppfrontier: rejects a function declared `virtual` that overrides one of the base,
+//   which must say `override`.
+// upstream: prints D. The function overrides silently, as in Cpp1.
+// expect-error: overrides a virtual function of the base 'B'
+// upstream-output: D
+#include <iostream>
+B: type = {
+    operator=: (out this) = { }
+    operator=: (virtual move this) = { }
+    f: (virtual this) = { std::cout << "B\n"; }
+}
+D: type = {
+    this: B = ();
+    operator=: (out this) = { }
+    f: (virtual this) = { std::cout << "D\n"; }
+}
+main: () = {
+    d: D = ();
+    p: *B = d&;
+    p*.f();
+}

@@ -1,0 +1,11 @@
+// cppfrontier: rejects the Cpp1 body `= default;` of an `operator=`, since `= { }`
+//   is memberwise.
+// upstream: emits the name `cpp2_default`, which is not declared.
+// expect-error: Cpp2 has no '= default' - an 'operator='
+// upstream-cpp1-error: cpp2_default
+X: type = {
+    x: int = 1;
+    operator=: (out this, that) = default;
+}
+
+main: () = { }

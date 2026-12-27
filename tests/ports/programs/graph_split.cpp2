@@ -1,0 +1,65 @@
+// Source: written for cppfrontier as a multi-file program. A graph library
+// split over `.h2` headers in nested subdirectories, found through an
+// include directory (`-I`) and including each other through it and by a
+// relative path (`../core.h2`), and three translation units. Exercises:
+// concepts and a requires clause on a class template, a @copyable template
+// with a type alias local, BFS, Dijkstra over std::priority_queue, Kahn's
+// topological sort, Kosaraju's components with recursive std::function
+// locals that capture their own address, ranges views and algorithms, a
+// user @value weight type that satisfies the library's concept, and Cpp1
+// declarations in a header of functions that other units define in Cpp2.
+// flags: -I graph_split_files/include
+// link: graph_split_files/src/data.tu.cpp2
+// link: graph_split_files/src/print.tu.cpp2
+#include "graph/demo.h2"
+
+join: <R> (r: R) -> std::string = {
+    s: std::string = ();
+    for r do (x) {
+        if !s.empty() { s += " "; }
+        s += x;
+    }
+    return s;
+}
+
+main: () = {
+    roads := road_map();
+    std::cout << "towns: (roads.size())$, roads: (roads.edges())$\n";
+    std::cout << "bfs from Aston: (join(graph::bfs_order(roads, std::string(\"Aston\"))))$\n";
+    print_path("Aston to Eyre", graph::dijkstra(roads, std::string("Aston"), std::string("Eyre")));
+    print_path("Dale to Fenn", graph::dijkstra(roads, std::string("Dale"), std::string("Fenn")));
+    print_path("Birch to Isle", graph::dijkstra(roads, std::string("Birch"), std::string("Isle")));
+
+    for (false, true) do (cyclic) {
+        plan := course_plan(cyclic);
+        order := graph::topo_sort(plan);
+        if order { std::cout << "course order: (join(order*))$\n"; }
+        else { std::cout << "course order: none, the plan has a cycle\n"; }
+        for graph::components(plan) do (c) {
+            if c.ssize() > 1 { std::cout << "  cycle among: (join(c))$\n"; }
+        }
+    }
+
+    numbers: graph::digraph<int, double> = ();
+    for 1 ..= 12 do (i) {
+        for 2 ..= 3 do (k) {
+            if i * k <= 12 { numbers.add_edge(i, i * k, 1.0 / k); }
+        }
+        if i % 5 == 0 { numbers.add_edge(i, i / 5, 0.5); }
+    }
+    comps := graph::components(numbers);
+    std::cout << "components of the numbers graph: (comps.ssize())$\n";
+    for comps do (c) {
+        if c.ssize() > 1 {
+            std::cout << " ";
+            for c do (n) { std::cout << " (n)$"; }
+            std::cout << "\n";
+        }
+    }
+    best := graph::dijkstra(numbers, 1, 12);
+    if best {
+        std::cout << "1 to 12: cost (best*.cost)$ via";
+        for best*.nodes do (n) { std::cout << " (n)$"; }
+        std::cout << "\n";
+    }
+}

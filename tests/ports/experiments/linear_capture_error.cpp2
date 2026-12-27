@@ -1,0 +1,23 @@
+// Experiment linear (docs/experiments/linear.md): the closure of a function
+// expression holds a capture `(move c)$` for every call and it is read-only,
+// so its body may read a linear capture but not consume it. linear_capture.cpp2 is the accepted case.
+// flags: -experiment=linear
+// errors-from: clang
+// expect-error: (20,35): error: 'Handle' cannot be copied
+// expect-error: (22,26): error: no 'release' can be called as 'obj.release(...)': it changes the object, which is const here: '(move d)$' is a read-only copy
+#include <iostream>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+main: () = {
+    a := Handle(1);
+    f := :() = { std::cout << (move a)$.id << "\n"; };
+    c := Handle(3);
+    h := :() -> Handle = { return (move c)$; };
+    d := Handle(4);
+    k := :() = (move d)$.release();
+}

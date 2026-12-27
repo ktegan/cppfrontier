@@ -1,0 +1,11 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2. A constant that moves ahead
+// of a type naming it, into its namespace, takes along a Cpp1 using-directive
+// of that namespace between them, which its value may need: `k` names `base`
+// through `using namespace M;` in the reopened `X`.
+#include <iostream>
+#include <array>
+M: namespace = { base: int == 4; }
+X: namespace = { user: type = { public a: std::array<int, k> = (); } }
+namespace X { using namespace M; }
+X: namespace = { k: int == base * 2; }
+main: () = { std::cout << X::user().a.size() << "\n"; }

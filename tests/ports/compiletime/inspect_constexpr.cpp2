@@ -1,0 +1,40 @@
+// Source: cppfront's `inspect constexpr`, whose alternatives are tested with
+// `if constexpr`, on subjects that are constants: a literal, a template
+// parameter's value, a value-initialized template type, a namespace
+// constant and a local constant. The subject is a constexpr copy, since a
+// reference to a temporary or a local is not a constant expression, where
+// upstream binds a constexpr reference, which compiles only for a
+// namespace constant. Only the matching alternative's value is compiled.
+#include <iostream>
+#include <string>
+
+K: int == 2;
+
+literal: () -> std::string = inspect constexpr 1 -> std::string { is (1) = "one"; is _ = "?"; };
+
+named: () -> std::string = inspect constexpr K -> std::string { is (2) = "two"; is _ = "?"; };
+
+by_value: <V: int> () -> std::string = inspect constexpr V -> std::string {
+    is (1) = "v1";
+    is (K) = "vK";
+    is _ = "v?";
+};
+
+kind: <T> () -> int == inspect constexpr T() -> int { is int = K; is char = 1; is _ = 0; };
+
+describe: <T> (x: T) -> std::string = {
+    zero: T == T();
+    return inspect constexpr zero -> std::string {
+        is int = std::to_string(x + 1);
+        is std::string = x + "!";
+        is _ = "other";
+    };
+}
+
+main: () = {
+    std::cout << literal() << " " << named() << "\n";
+    std::cout << by_value<1>() << " " << by_value<2>() << " " << by_value<3>() << "\n";
+    static_assert(kind<int>() == 2 && kind<char>() == 1 && kind<long>() == 0);
+    std::cout << kind<int>() << kind<char>() << kind<long>() << "\n";
+    std::cout << describe(41) << " " << describe(2.5) << "\n";
+}

@@ -1,0 +1,10 @@
+// cppfrontier: rejects a `{` or `}` in the format of an interpolation.
+// upstream: emits a format string that `std::format` rejects when it runs.
+// expect-error: '{' cannot appear in a string interpolation's format specification
+// upstream-failure: std::format_error
+#include <iostream>
+
+main: () = {
+    x: int = 1;
+    std::cout << "(x:{})$\n";
+}

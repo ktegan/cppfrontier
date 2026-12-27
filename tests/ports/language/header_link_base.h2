@@ -1,0 +1,18 @@
+// A header that header_link.h2 includes: an interface, a type that
+// implements it and a counter that both translation units share.
+shapes: namespace = {
+    shape: @interface type = {
+        area: (this) -> int;
+    }
+    square: type = {
+        this: shape;
+        side: int = 1;
+        operator=: (out this, s: int) = { shape = (); side = s; }
+        area: (override this) -> int = side * side;
+    }
+    made: int = 0;
+    make: (s: int) -> square = {
+        made++;
+        return (s);
+    }
+}

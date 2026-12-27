@@ -1,0 +1,51 @@
+// Source: docs/UPSTREAM_AUDIT.md (`@autodiff` reverse mode): a local declared
+// without a value and an `out` parameter, each first assigned in both
+// branches of an `if` and in a block. A branch or block saves for the
+// backprop pass only the variables that held a value before it. The adjoints
+// are checked against central finite differences. Upstream cppfront generates
+// `-> ()` for `output_b` and rejects it.
+#include <cmath>
+#include <iostream>
+
+rv: @autodiff<"reverse"> type = {
+    local: (x: double, y: double) -> (r: double) = {
+        t: double;
+        if x > 0.0 { t = x * y; } else { t = y; }
+        u: double;
+        { u = t * x; u = u * y; }
+        r = t * u;
+    }
+    output: (out v: double, x: double) = {
+        if x > 0.0 { v = x * x; } else { v = sin(x); }
+        v = v * x;
+    }
+}
+
+main: () = {
+    h := 1e-6;
+    for (0.7, -1.3) do (x) {
+        y := 0.4;
+        fd_x := (rv::local(x + h, y) - rv::local(x - h, y)) / (2.0 * h);
+        fd_y := (rv::local(x, y + h) - rv::local(x, y - h)) / (2.0 * h);
+        x_b := 0.0;
+        y_b := 0.0;
+        r_b := 1.0;
+        _ = rv::local_b(x, x_b, y, y_b, r_b);
+        _ = r_b;
+        std::cout << "local " << x << ": d/dx " << (std::abs(x_b - fd_x) < 1e-5)
+                  << ", d/dy " << (std::abs(y_b - fd_y) < 1e-5) << "\n";
+        a: double;
+        b: double;
+        c: double;
+        rv::output(out a, x + h);
+        rv::output(out b, x - h);
+        rv::output(out c, x);
+        v: double;
+        v_b := 1.0;
+        x_b = 0.0;
+        rv::output_b(out v, v_b, x, x_b);
+        _ = v_b;
+        std::cout << "output " << x << ": " << (v == c) << ", d/dx "
+                  << (std::abs(x_b - (a - b) / (2.0 * h)) < 1e-5) << "\n";
+    }
+}

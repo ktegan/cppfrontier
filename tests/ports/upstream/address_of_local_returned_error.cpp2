@@ -1,0 +1,16 @@
+// cppfrontier: rejects a returned address of a local, also through a local pointer.
+// upstream: translates it, and the program reads the local after it ends.
+// expect-error: a return cannot return the address of a local variable
+// upstream-failure: stack-use-after-return
+#include <iostream>
+
+f: () -> *int = {
+    x: int = 1;
+    p := x&;
+    return p;
+}
+
+main: () = {
+    p := f();
+    std::cout << p* << "\n";
+}

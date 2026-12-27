@@ -1,0 +1,58 @@
+// Source: functions.md (UFCS) and declarations.md (templates, default
+// arguments). Exercises: a UFCS call outside function bodies calls a
+// function object of its namespace for the callee, defined after the
+// functions of that name it sees, so each declaration of a template names
+// the same one: a default argument of a class template's member (which
+// GCC cannot mangle as a lambda), a template's parameter type that every
+// declaration repeats (a lambda in each makes them different templates), in
+// namespaces with their own `sq`, a namespace reopened, conditional
+// branches, and a header that defines its own object for `sq`. A
+// declaration that calls one follows it: a type template's `requires`
+// clause, which its forward declaration repeats, a function's default
+// argument and a concept; and so does the body of a function expression
+// outside function bodies, as in a class template's default argument.
+// Upstream: emits a lambda in each, which GCC rejects.
+#include <iostream>
+#include <array>
+#include <functional>
+#include <string>
+#include <vector>
+#include "ufcs_function_objects.h2"
+
+S: @struct type = { v: int = 2; get: (this) -> int == v; }
+s: S == ();
+sized: <T> (a: std::array<T, s.get()>) -> int = a.ssize();
+
+M: namespace = {
+    sq: (n: int) -> int == n + 100;
+    boxed: <T> type = { get: (this, n: T = 4.sq()) -> T = n; }
+}
+M: namespace = {
+    other: <T> type = { get: (this, n: T = 5.sq()) -> T = n; }
+}
+#if 1
+cubed: <T> type = { get: (this, n: T = 2.cube()) -> T = n; }
+#else
+cubed: <T> type = { get: (this, n: T = 3.cube()) -> T = n; }
+#endif
+cube: (n: int) -> int == n * n * n;
+
+box: <T> type requires (T().size() == 0) = { public v: T = (); }
+counted: (b: box<std::vector<int>>) -> int = b.v.ssize();
+defaulted: (n: int = 3.cube()) -> int = n;
+small: <T> concept = std::is_integral_v<T> && 2.cube() == 8;
+lambda: <T> type = { get: (this, n: T = :() -> int = 2.cube();()) -> T = n; }
+call: std::function<int(int)> = :(n: int) -> int = n.cube();
+
+main: () = {
+    a: std::array<int, 2> = ();
+    h: held<int> = ();
+    b: M::boxed<int> = ();
+    o: M::other<int> = ();
+    c: cubed<int> = ();
+    std::cout << sized(a) << " " << h.get() << " " << b.get() << " " << o.get() << " "
+              << c.get() << "\n";
+    l: lambda<int> = ();
+    std::cout << counted(box<std::vector<int>>()) << " " << defaulted() << " " << small<int>
+              << " " << l.get() << " " << call(3) << "\n";
+}

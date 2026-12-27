@@ -1,0 +1,16 @@
+// Source: hello-world.md "Order-independent by default" and functions.md
+// default arguments: a `==` function that an earlier `==` function calls and
+// whose signature names a later type is defined ahead of its caller, and that
+// definition, its first declaration, carries its default arguments.
+#include <iostream>
+
+total: () -> int == scaled(C()) + pick<>() + both(C());
+C: type = { public k: int == 2; }
+scaled: (c: C, factor: int = 10) -> int == c.k * factor;
+pick: <T: type = int> (x: T = 100) -> T == x;
+both: <T: type = void> (c: C, extra: int = 3) -> int == c.k + extra;
+
+main: () = {
+    static_assert(total() == 125);
+    std::cout << total() << " " << scaled(C(), 2) << "\n";
+}

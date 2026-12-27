@@ -1,0 +1,130 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: gradient descent on y = a * exp(b * x) with
+// derivatives from @autodiff (its `_d` functions and their named
+// results), options as a @flag_enum with a combined enumerator, has, clear
+// and to_string, a @cpp1_rule_of_zero record that is copied, and named
+// return values.
+
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <vector>
+
+options: @flag_enum<u8> type = {
+    verbose;
+    momentum;
+    clip;
+    decay;
+    tuned := momentum | clip;
+}
+
+model: @autodiff type = {
+    // y = a * exp(b * x)
+    predict: (a: double, b: double, x: double) -> (y: double) = {
+        y = a * exp(b * x);
+    }
+
+    // Squared error of one sample.
+    loss: (a: double, b: double, x: double, t: double) -> (l: double) = {
+        e: double = a * exp(b * x) - t;
+        l = e * e;
+    }
+
+    poly: (x: double) -> (r: double) = {
+        r = 3.0 * x * x * x - 2.0 * x + 1.0;
+    }
+}
+
+sample: @struct type = { x: double = 0.0; t: double = 0.0; }
+
+fit_result: @cpp1_rule_of_zero type = {
+    public a: double = 0.0;
+    public b: double = 0.0;
+    public loss: double = 0.0;
+    public steps: int = 0;
+    public log: std::vector<std::string> = ();
+}
+
+total_loss: (a: double, b: double, data: std::vector<sample>) -> double = {
+    l := 0.0;
+    for data do (s) { l += model::loss(a, b, s.x, s.t); }
+    return l / std::ssize(data);
+}
+
+gradient: (a: double, b: double, data: std::vector<sample>) -> (ga: double, gb: double) = {
+    ga = 0.0;
+    gb = 0.0;
+    for data do (s) {
+        da := model::loss_d(a, 1.0, b, 0.0, s.x, 0.0, s.t, 0.0);
+        db := model::loss_d(a, 0.0, b, 1.0, s.x, 0.0, s.t, 0.0);
+        ga += da.l_d;
+        gb += db.l_d;
+    }
+    n := std::ssize(data);
+    ga /= n;
+    gb /= n;
+}
+
+fit: (data: std::vector<sample>, opts: options, rate: double, max_steps: int) -> fit_result = {
+    r: fit_result = ();
+    r.a = 1.0;
+    r.b = 0.0;
+    va := 0.0;
+    vb := 0.0;
+    lr := rate;
+    for 0 ..< max_steps do (step) {
+        g := gradient(r.a, r.b, data);
+        ga := g.ga;
+        gb := g.gb;
+        if opts.has(options::clip) {
+            ga = std::clamp(ga, -5.0, 5.0);
+            gb = std::clamp(gb, -5.0, 5.0);
+        }
+        if opts.has(options::momentum) {
+            va = 0.9 * va - lr * ga;
+            vb = 0.9 * vb - lr * gb;
+        }
+        else {
+            va = -lr * ga;
+            vb = -lr * gb;
+        }
+        r.a += va;
+        r.b += vb;
+        if opts.has(options::decay) { lr *= 0.999; }
+        r.steps = step + 1;
+        r.loss = total_loss(r.a, r.b, data);
+        if opts.has(options::verbose) && step % 400 == 0 {
+            r.log.push_back(std::format("step {:4}: a={:.4f} b={:.4f} loss={:.6f}", step, r.a, r.b, r.loss));
+        }
+        if r.loss < 1e-10 { break; }
+    }
+    return r;
+}
+
+main: () = {
+    data: std::vector<sample> = ();
+    for 0 ..< 9 do (i) {
+        x := i * 0.25;
+        data.push_back(sample(x, 2.0 * std::exp(0.5 * x)));
+    }
+
+    d := model::poly_d(2.0, 1.0);
+    std::cout << "poly(2) = (d.r)$, poly'(2) = (d.r_d)$\n";
+    p := model::predict_d(2.0, 0.0, 0.5, 0.0, 1.0, 1.0);
+    std::cout << "d/dx 2*exp(0.5x) at 1 = (p.y_d:.6f)$\n";
+
+    all := options::verbose | options::tuned | options::decay;
+    std::cout << "options: (all.to_string())$, tuned has clip: (options::tuned.has(options::clip))$\n";
+    plain: options = options::verbose;
+    plain.clear(options::verbose);
+    std::cout << "cleared: (plain.to_string())$, none: (plain == options::none)$\n";
+
+    for (options::verbose, all) do (opts) {
+        r := fit(data, opts, 0.02, 3000);
+        std::cout << "[(opts.to_string())$] a=(r.a:.3f)$ b=(r.b:.3f)$ after (r.steps)$ steps, loss below 1e-6: (r.loss < 1e-6)$\n";
+        for r.log do (line) { std::cout << "  (line)$\n"; }
+        copy := r;
+        copy.log.clear();
+        std::cout << "  copy keeps (copy.steps)$ steps, original log (r.log.size())$ lines\n";
+    }
+}

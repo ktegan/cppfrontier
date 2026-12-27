@@ -1,0 +1,19 @@
+// Source: metafunctions.md "@union": an assignment generated from a converting
+// constructor assigns a constructed value, so it replaces the active
+// alternative also on a path where the constructor sets none.
+U: @union type = {
+    i: int;
+    s: std::string;
+    operator=: (out this, x: int) = { if x >= 0 { set_i(x); } }
+    operator=: (out this, move x: std::string) = { set_s(move x); }
+}
+main: () = {
+    u: U = ();
+    u.set_s("hello");
+    u = -1;
+    std::cout << u.is_s() << u.is_i() << "\n";
+    u = 4;
+    std::cout << u.is_i() << u.i() << "\n";
+    u = std::string("x");
+    std::cout << u.is_s() << u.s() << "\n";
+}

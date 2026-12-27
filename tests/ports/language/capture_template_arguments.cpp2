@@ -1,0 +1,13 @@
+// A `$` captures the postfix expression before it, also one whose template
+// arguments end in `>>`, one named in a scope such a list closes, and a
+// `sizeof`, `alignof` or `noexcept` expression.
+value: int = 99;
+main: () = {
+    a := :() -> int = std::tuple_size_v<std::tuple<int, int>>$;
+    b := :() -> int = std::tuple_size<std::tuple<int>>::value$;
+    c := :() -> int = std::tuple_size<std::array<int, 3> >::value$;
+    d := :() -> int = std::numeric_limits<std::tuple_element_t<0, std::tuple<char>>>::digits$;
+    e := :() -> std::size_t = sizeof(int)$ + alignof(char)$;
+    f := :() -> bool = noexcept(std::declval<int>() + 1)$;
+    std::cout << a() << b() << c() << d() << e() << f() << "\n";
+}

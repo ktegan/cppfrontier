@@ -1,0 +1,13 @@
+// Source: safety.md "Pointer arithmetic": a function declared in an included
+// `.h2` header is declared in Cpp2, as one declared in the file, so `+` of an
+// integer and the pointer it returns is pointer arithmetic, an error, not the
+// warning for offsetting what a function declared in Cpp1 returns.
+// errors-from: clang
+// expect-error: pointer_header_call_error.cpp2(11,19): error: + - pointer arithmetic is illegal
+#include <vector>
+#include "pointer_header_call_error.h2"
+main: () -> int = {
+    v: std::vector<int> = (1, 2, 3);
+    p := first(v) + 1;
+    return p*;
+}

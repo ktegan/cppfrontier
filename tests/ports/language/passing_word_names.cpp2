@@ -1,0 +1,13 @@
+// Source: declarations.md and LANGUAGE.md "Names": a passing style such as
+// `in` or `out` is a contextual word, so it names a local, a global, a member
+// or a function and is an ordinary operand, as in upstream. Only a parameter
+// cannot take such a name, since it would read as the passing style.
+in: (x: int) -> int = x + 1;
+S: @struct type = { in: int = 2; out: int = 3; }
+main: () = {
+    in: int = 4;
+    out: int = 5;
+    copy := in + out;
+    s: S = ();
+    std::cout << in << out << copy << s.in + s.out << ::in(copy) << "\n";
+}

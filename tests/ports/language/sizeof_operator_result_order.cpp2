@@ -1,0 +1,20 @@
+// Source: hello-world.md "Order-independent by default": `sizeof` of an
+// operator call in a signature (`f`'s return type, `g`'s parameter type)
+// measures the operator's result, so the declaration follows the definition
+// of the result type (`B`), not only the operator's declaration. Upstream
+// declares f before B is defined, and its output does not compile.
+f: (a: A, b: A) -> std::array<int, sizeof(a + b)> = { return (); }
+g: (a: A, n: std::array<char, alignof(decltype(a * a))>) -> int = n.ssize();
+A: type = {
+    public v: int = 1;
+    operator=: (out this, x: int) = { v = x; }
+}
+B: type = {
+    public w: std::array<int, 4> = ();
+}
+operator+: (a: A, b: A) -> B = { return (); }
+operator*: (a: A, b: A) -> B = { return (); }
+main: () = {
+    r := f(A(1), A(2));
+    std::cout << (r.ssize() == ssize(B().w) * 4) << " " << g(A(1), ()) << "\n";
+}

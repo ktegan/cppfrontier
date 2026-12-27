@@ -1,0 +1,17 @@
+// Source: metafunctions.md "ordered" and "union": a @union with a written
+// operator<=> that has a body may be @ordered, which generates its == from it.
+number: @union @ordered type = {
+    small: int;
+    large: long;
+    key: (this) -> long = { if is_small() { return small(); } return large(); }
+    operator<=>: (this, that) -> std::strong_ordering = key() <=> that.key();
+}
+main: () = {
+    a: number = ();
+    a.set_small(3);
+    b: number = ();
+    b.set_large(3);
+    c: number = ();
+    c.set_large(7);
+    std::cout << (a == b) << (a < c) << (c < b) << "\n";
+}

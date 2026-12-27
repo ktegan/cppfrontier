@@ -1,0 +1,34 @@
+// Source: Rust reference, "let statements": `let s;` assigned once in a `loop`
+// that breaks. A loop initializes a local, an `out` parameter and a named return
+// value declared outside it where no path from there reaches the next iteration.
+#include <iostream>
+#include <string>
+#include <vector>
+parse: (s: std::string, out n: int) throws -> bool = { if s == "x" { throw(1); } n = unchecked_narrow<int>(s.ssize()); return n > 2; }
+first: (v: std::vector<std::string>) -> std::string = {
+    r: std::string; i := 0;
+    while true next i++ { if v[i].ssize() > 1 { r = v[i]; break; } }
+    return r;
+}
+labelled: (out r: std::string) = {
+    i := 0;
+    outer: while true next i++ { j := 0; while j < 5 next j++ { if i * j == 6 { r = "(i)$,(j)$"; break outer; } } }
+}
+named: (v: std::vector<int>) -> (r: int) = { for v do (e) { if e > 2 { r = e; return; } } r = -1; }
+retry: () -> std::string = {
+    s: std::string; k := 0;
+    while true { try { k++; if k < 3 { throw(k); } s = "try " + std::to_string(k); break; } catch (_) { } }
+    return s;
+}
+outarg: (v: std::vector<std::string>) -> int = {
+    n: int; i := 0;
+    while true next i++ { try { _ = parse(v[i], out n); break; } catch (_) { } }
+    return n;
+}
+both: (c: bool) -> std::string = { s: std::string; t: std::string; while true { if c { s = "a"; t = "b"; } else { s = "c"; t = "d"; } break; } return s + t; }
+dowhile: () -> int = { n: int; do { n = 4; if n > 1 { break; } return 1; } while true; return n; }
+main: () = {
+    v: std::vector<std::string> = ("a", "bc", "def");
+    r: std::string; labelled(out r);
+    std::cout << first(v) << " (r)$ (named(:std::vector = (1, 2, 3, 4)))$ (named(:std::vector = (1, 2)))$ (retry())$ (outarg(:std::vector<std::string> = (\"x\", \"yyyy\")))$ (both(true))$(both(false))$ (dowhile())$\n";
+}

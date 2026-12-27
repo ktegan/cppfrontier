@@ -1,0 +1,14 @@
+// cppfrontier: rejects the comparison of a pointer with a string literal, which
+//   would compare addresses.
+// upstream: prints 0, as the addresses differ.
+// errors-from: clang
+// expect-error: with a string literal compares addresses
+// upstream-output: 0
+#include <iostream>
+#include <string>
+
+main: () = {
+    s: std::string = "abc";
+    p := s.c_str();
+    std::cout << (p == "abc") << "\n";
+}

@@ -1,0 +1,34 @@
+// docs/LANGUAGE.md "Functions and parameters": a capture `x$` is a read-only
+// copy, so a call that changes it, or a write of a part of it, is rejected.
+// errors-from: clang
+// expect-error: (27,22): error: no 'push_back' can be called as 'obj.push_back(...)': it changes the object, which is const here: 's$' is a read-only copy - to change 's' itself, write 's&$*' or take it as an 'inout' parameter
+// expect-error: (28,19): error: cannot assign to this element: it is const: 'v$' is a read-only copy
+// expect-error: (29,24): error: argument 1 of 'bump' is const, and its parameter is 'inout', 'out' or 'move': 'n$' is a read-only copy
+// expect-error: (30,22): error: no 'add' can be called as 'obj.add(...)': it changes the object, which is const here: 'b$' is a read-only copy
+// expect-error: (31,19): error: cannot assign to this member: it is const: 'b$' is a read-only copy
+// expect-error: (32,24): error: no 'b$' can be called with these arguments
+#include <iostream>
+#include <string>
+#include <vector>
+
+box: @value type = {
+    public n: int = 0;
+    add: (inout this) = { n++; }
+    operator(): (inout this) -> int = { n++; return n; }
+}
+bump: (inout n: int) = { n++; }
+
+main: () = {
+    n: int = 0;
+    s: std::string = "a";
+    v: std::vector<int> = (1, 2);
+    b: box = ();
+    // Each needs an object that is not const.
+    f1 := :() = { s$.push_back(s$[0]); };
+    f2 := :() = { v$[0] = 1; };
+    f3 := :() = { bump(n$); };
+    f4 := :() = { b$.add(); };
+    f5 := :() = { b$.n = 2; };
+    f6 := :() -> int = b$();
+    std::cout << n << s << v.size() << b.n;
+}

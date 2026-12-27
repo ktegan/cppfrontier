@@ -1,0 +1,29 @@
+// Source: expressions.md "Capture": a capture holds an expression, which is
+// Cpp2 as any other, so the Cpp1 operators and words in cpp1_operators_error,
+// and Cpp1 type syntax, are errors there too, at their token, also in an
+// interpolation.
+// expect-error: (19,24): error: prefix '*ptr' dereference is not valid Cpp2; use postfix 'ptr*' instead
+// expect-error: (20,25): error: prefix '&var' address-of is not valid Cpp2; use postfix 'var&' instead
+// expect-error: (21,34): error: the conditional operator 'c ? a : b' is not valid Cpp2
+// expect-error: (22,24): error: 'static_cast<T>(expr)' is not supported in Cpp2
+// expect-error: (23,37): error: repeated 'is' are not allowed
+// expect-error: (24,24): error: prefix '++var' is not valid Cpp2; use postfix 'var++' instead
+// expect-error: (25,25): error: 'unsigned int' is an old-style C/C++ multi-word type
+// expect-error: (26,43): error: 'int*' is a Cpp1 declarator; write the Cpp2 type '*int'
+// expect-error: (27,37): error: a function type is written without ':'
+// expect-error: (28,31): error: 'int*' is a Cpp1 declarator; write the Cpp2 type '*int'
+main: () = {
+    mask: u32 = 0xF0;
+    p: *u32 = mask&;
+    n := 0;
+    a := :() -> u32 = (*p)$;
+    b := :() -> *u32 = (&mask)$;
+    c := :() -> u32 = (mask > 4u ? mask : 4u)$;
+    d := :() -> int = (static_cast<int>(mask))$;
+    e := :() -> bool = (mask is u32 is u32)$;
+    f := :() -> int = (++n)$;
+    g := :() -> long = (unsigned int(mask))$;
+    h := :() -> int = (sizeof(std::vector<int*>))$;
+    k := :() = { _ = (std::function<:(x: int) -> void>())$; };
+    s := "(sizeof(std::vector<int*>))$";
+}

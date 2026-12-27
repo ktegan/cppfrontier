@@ -1,0 +1,8 @@
+// cppfrontier: rejects a literal operator, which belongs in Cpp1 code.
+// upstream: passes the line through as Cpp1, which rejects it.
+// expect-error: a literal operator 'operator"" _x' cannot be declared in Cpp2 code
+// upstream-cpp1-error: operator""_x
+// upstream-cpp1-error: does not name a type
+operator "" _x: (n: u64) -> int = 1;
+
+main: () = { }

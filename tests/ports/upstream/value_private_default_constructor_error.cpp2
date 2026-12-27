@@ -1,0 +1,12 @@
+// cppfrontier: rejects a private default constructor in a `@value` type, which has
+//   public default construction.
+// upstream: accepts it.
+// expect-error: a value type may not have a non-public default constructor
+// upstream-output: 2
+#include <iostream>
+S: @value type = {
+    public x: int = 1;
+    private operator=: (out this) = { }
+    operator=: (out this, n: int) = { x = n; }
+}
+main: () = { s: S = (2); std::cout << s.x << "\n"; }

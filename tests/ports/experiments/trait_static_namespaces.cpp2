@@ -1,0 +1,13 @@
+// Experiment trait: the trait in scope at `int::make()`, or bounding `T`, has
+// the function called.
+// flags: -experiment=trait
+n: namespace = {
+    Make: @trait type = { make: () -> Self; }
+    Mi: @impl<Make, int> type = { make: () -> int = 1; }
+    P: @struct @impl<Make> type = { x: int = 0; make: () -> P = P(1); }
+}
+m: namespace = { Make: @trait type = { make: () -> Self; } Mi: @impl<Make, int> type = { make: () -> int = 2; } }
+a: () -> int = { using n::Make; return int::make(); }
+b: () -> int = { using m::Make; return int::make(); }
+c: <T: m::Make> () -> T = { using n::Make; return T::make(); }
+main: () = { std::cout << a() << b() << c<int>() << n::P::make().x << n::Make_functions::make<int>() << "\n"; }

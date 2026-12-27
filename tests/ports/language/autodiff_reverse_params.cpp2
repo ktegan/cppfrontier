@@ -1,0 +1,52 @@
+// Source: docs/UPSTREAM_AUDIT.md (`@autodiff` reverse mode): a called
+// function that assigns its `copy` parameter, called after the caller's
+// adjoint of the argument has accumulated (`x * re(x, y)`), with the same
+// argument twice (`re(x, x)`), and a discarded value (`_ = x`). The adjoints
+// are checked against central finite differences. Upstream cppfront resets
+// the caller's adjoint in the callee and declares `x_b_`.
+#include <cmath>
+#include <iostream>
+
+rev: @autodiff<"reverse"> type = {
+    re: (copy a: double, b: double) -> (m: double) = {
+        a = a * b;
+        m = a * a + b;
+    }
+    over: (copy a: double, b: double) -> (m: double) = {
+        a = b * 2.0;
+        m = a * b;
+    }
+    after: (x: double, y: double) -> (r: double) = { r = x * re(x, y); }
+    twice: (x: double, y: double) -> (r: double) = { r = re(x, x) + over(x, x) * y; }
+    overwritten: (x: double, y: double) -> (r: double) = { r = over(x, y) * x; }
+    discarded: (x: double, y: double) -> (r: double) = {
+        _ = x;
+        _ = re(x, y);
+        r = y * x;
+    }
+}
+
+check: (name: std::string, f: *(a: double, b: double) -> double,
+        f_b: *(a: double, inout a_b: double, b: double, inout b_b: double, inout r_b: double)
+            -> double) = {
+    h := 1e-6;
+    for (0.7, -1.3) do (x) {
+        y := 0.4;
+        fd_x := (f(x + h, y) - f(x - h, y)) / (2.0 * h);
+        fd_y := (f(x, y + h) - f(x, y - h)) / (2.0 * h);
+        x_b := 0.0;
+        y_b := 0.0;
+        r_b := 1.0;
+        _ = f_b(x, x_b, y, y_b, r_b);
+        _ = r_b;
+        std::cout << name << " " << x << ": d/dx " << (std::abs(x_b - fd_x) < 1e-5)
+                  << ", d/dy " << (std::abs(y_b - fd_y) < 1e-5) << "\n";
+    }
+}
+
+main: () = {
+    check("after", rev::after, rev::after_b);
+    check("twice", rev::twice, rev::twice_b);
+    check("overwritten", rev::overwritten, rev::overwritten_b);
+    check("discarded", rev::discarded, rev::discarded_b);
+}

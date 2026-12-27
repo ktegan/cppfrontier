@@ -1,0 +1,18 @@
+// Source: LANGUAGE.md "Macros in Cpp2": a declaration that names what a
+// later Cpp1 line or `#include` declares follows that line past Cpp1 lines
+// that hold whole conditional groups, an `#error` in a branch not taken and
+// an `#include` in a skipped group, which name none of it.
+#include <iostream>
+both: (t: thing) -> int = t.v;
+from_k: (x: int) -> int = x + legacy::k2;
+#ifndef MIXED_LATER_ACROSS_CONDITIONAL_UNDEFINED
+inline int extra = 5;
+#else
+#error not taken
+#endif
+#if defined(MIXED_LATER_ACROSS_CONDITIONAL_UNDEFINED)
+#include "mixed_cpp1_later_include.h2"
+#endif
+struct thing { int v = 3; };
+#include "mixed_cpp1_later_include.h2"
+main: () = { std::cout << both(thing()) + extra << " " << from_k(1) << "\n"; }

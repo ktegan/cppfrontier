@@ -1,0 +1,7 @@
+// cppfrontier: prints 7. An `@enum` value `as` an integer type is its value `as` that
+//   type.
+// upstream: has no such `as`.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+E: @enum<u8> type = { a := 7; }
+main: () = { c := E::a; std::cout << (c as int) << "\n"; }

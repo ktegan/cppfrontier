@@ -1,0 +1,18 @@
+// cppfrontier: a chained comparison takes its operands by reference.
+// upstream: captures a copy of each.
+// upstream-cpp1-error: use of deleted function
+#include <compare>
+#include <iostream>
+
+version: type = {
+    n: int;
+    operator=: (out this, x: int) = { n = x; }
+    operator<=>: (this, that) -> std::strong_ordering;
+}
+
+main: () = {
+    a: version = 1;
+    b: version = 2;
+    c: version = 3;
+    std::cout << (a < b < c) << "\n";
+}

@@ -1,0 +1,13 @@
+// Source: functions.md: an expression or block body deduces the result type;
+// overview.md: operators are overloaded by their operand types. An operator
+// whose operands are of unknown type, `id(a.x) + id(b.x)`, may call any
+// `operator+`, so it waits for them only as a cycle allows: `W + W` needs
+// `V + V` defined first, which adds `int`s.
+// Upstream: emits them in source order, which the Cpp1 compiler rejects.
+#include <iostream>
+V: @value type = { public x: int = 0; }
+W: @value type = { public y: int = 0; }
+operator+: (a: W, b: W) -> _ = { r: W = (); v: V = (); v.x = 1; r.y = a.y + b.y + (v + v).x; return r; }
+operator+: (a: V, b: V) -> _ = { r: V = (); r.x = id(a.x) + id(b.x); return r; }
+id: (x: int) -> _ = x;
+main: () = { w: W = (); w.y = 2; std::cout << (w + w).y << "\n"; }

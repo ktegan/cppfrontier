@@ -1,0 +1,24 @@
+// Source: declarations.md (a declaration's type is a type-id). A name where a
+// declaration's type is written that finds a function or an object is no
+// type: a member function `point` of `shape` hides the type `point` from
+// the types of its members, and `limit` and `area` name an object and a
+// function. A template argument may be a value, as `std::array<int, limit>`.
+// Upstream emits them, and the Cpp1 compiler reports a type/value mismatch
+// in a template of the runtime library, or that `shape` cannot evaluate them.
+// expect-error: value_as_type_error.cpp2(17,19): error: 'point' names a function, not a type - write a type, or qualify the name of a type that it hides
+// expect-error: value_as_type_error.cpp2(18,29): error: 'point' names a function, not a type
+// expect-error: value_as_type_error.cpp2(19,13): error: 'point' names a function, not a type
+// expect-error: value_as_type_error.cpp2(23,12): error: 'limit' names an object, not a type
+// expect-error: value_as_type_error.cpp2(23,22): error: 'area' names a function, not a type
+point: @value type = { public x: int = 0; }
+limit: i32 == 3;
+area: (s: std::array<int, limit>) -> int = 1;
+shape: type = {
+    at: (this) -> point = ();
+    move: (this, to: *const point) = { }
+    corner: point = ();
+    point: (this) -> int = 1;
+    fine: (this) -> ::point = ();
+}
+scale: (n: limit) -> area = 1;
+main: () = { }

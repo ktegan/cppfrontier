@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. A number of two or more digits that is no group is an octal
+//   character, as in Perl.
+// upstream: reads `\01` as a group reference.
+// upstream-error: Group reference is used before the group is declared
+#include <iostream>
+S: @regex type = { regex := R"(\01)"; }
+main: () = { s: S = (); std::cout << s.regex.search("\x01").matched << "\n"; }

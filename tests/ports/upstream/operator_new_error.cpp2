@@ -1,0 +1,9 @@
+// cppfrontier: rejects a declaration of `operator new`, which belongs in Cpp1 code.
+// upstream: rejects it with a general error.
+// expect-error: 'operator new' cannot be declared in Cpp2 code
+// upstream-error: invalid statement encountered inside a compound-statement (at 'operator')
+X: type = {
+    operator new: (n: std::size_t) -> *void = nullptr;
+}
+
+main: () = { }

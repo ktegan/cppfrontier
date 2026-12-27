@@ -1,0 +1,20 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a std::filesystem::path
+// owns its string, so a path that a decomposition of a path,
+// `p.filename()`, or a construction makes is a temporary, and a pointer
+// into it from `c_str()` dangles. A stored local is fine. Upstream emits
+// each, and the pointers dangle.
+// errors-from: clang
+// expect-error: (15,23): error: this expression makes a temporary std::filesystem::path, which this view or pointer would outlive - store it in a local first
+// expect-error: (16,23): error: this expression makes a temporary std::filesystem::path
+// expect-error: (17,10): error: this expression makes a temporary std::filesystem::path
+#include <filesystem>
+fs: namespace == std::filesystem;
+main: () = {
+    p: std::filesystem::path = "/home/user/a_file_name_long_enough_for_the_heap.txt";
+    name := p.filename();
+    a: * const char = p.filename().c_str();
+    b: * const char = fs::path("/home/user/a_file_name_long_enough_for_the_heap.txt").c_str();
+    c := p.lexically_normal().c_str();
+    d: * const char = name.c_str();
+    std::cout << a << b << c << d << "\n";
+}

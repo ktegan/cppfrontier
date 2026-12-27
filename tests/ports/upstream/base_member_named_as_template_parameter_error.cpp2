@@ -1,0 +1,17 @@
+// cppfrontier: rejects a template parameter named as a member of a base, which hides it
+//   in Cpp1.
+// upstream: prints 3, the base's member, for the template parameter `T`.
+// expect-error: a member 'T' of a base hides the template parameter 'T' in Cpp1
+// upstream-output: 3
+#include <iostream>
+
+B: @struct type = { T: int = 3; }
+X: <T: int> type = {
+    this: B = ();
+    get: (this) -> int = T;
+}
+
+main: () = {
+    x: X<5> = ();
+    std::cout << x.get() << "\n";
+}

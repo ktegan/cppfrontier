@@ -1,0 +1,21 @@
+// flags: -view-capture-warnings
+// expect-warning: (9,59): warning: this capture copies the view 'name' but not what it refers to
+// expect-warning: (10,69): warning: this capture copies the view 'name' but not what it refers to
+
+// A function expression that outlives the function and copies a caller's view.
+
+kept: std::vector<std::function<() -> size_t>> = ();
+
+returned: (name: std::string_view) -> _ = :() -> size_t = name$.size();
+stored: (name: std::string_view) = { kept.push_back(:() -> size_t = name$.size()); }
+
+owned: (name: std::string_view) -> _ = :() -> size_t = to_owned(name)$.size();
+called: (name: std::string_view) -> size_t = {
+    f := :() -> size_t = name$.size();
+    return f();
+}
+
+main: () = {
+    stored("abc");
+    std::cout << returned("ab")() << kept[0]() << owned("abcd")() << called("a") << "\n";
+}

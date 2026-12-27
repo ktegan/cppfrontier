@@ -1,0 +1,33 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a std::optional of a
+// view holds a view, so a temporary std::string cannot initialize, be
+// assigned to or be returned as one, also through a view made from it, as
+// an element of a pair or a `@struct` and through a type alias. An optional
+// string owns its value, and a stored local is fine. Upstream emits each,
+// and the views dangle.
+// errors-from: clang
+// expect-error: (21,57): error: this expression makes a temporary std::string, which this view or pointer would outlive - store it in a local first
+// expect-error: (23,42): error: this expression makes a temporary std::string
+// expect-error: (24,59): error: this expression makes a temporary std::string
+// expect-error: (25,15): error: this expression makes a temporary std::string
+// expect-error: (26,59): error: this expression makes a temporary std::string
+// expect-error: (27,9): error: this expression makes a temporary std::string
+// expect-error: (28,21): error: this expression makes a temporary std::string
+mk: () -> std::string = "a string long enough to live on the heap";
+rec: @struct type = {
+    name: std::optional<std::string_view>;
+    count: int;
+}
+maybe_view: type == std::optional<std::string_view>;
+first: () -> std::optional<std::string_view> = { return mk(); }
+main: () = {
+    a: std::optional<std::string_view> = mk();
+    b: std::optional<std::string_view> = std::string_view(mk());
+    c: rec = (mk(), 1);
+    d: std::pair<std::optional<std::string_view>, int> = (mk(), 2);
+    a = mk();
+    e: maybe_view = mk();
+    line: std::string = "a stored line";
+    f: std::optional<std::string_view> = line;
+    g: std::optional<std::string> = mk();
+    std::cout << a.has_value() << b.has_value() << c.count << d.second << e.has_value() << f.value() << g.value() << first().has_value() << "\n";
+}

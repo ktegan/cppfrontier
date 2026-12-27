@@ -1,0 +1,13 @@
+// cppfrontier: rejects a default on a loop parameter, which each element
+//   initializes.
+// upstream: ignores it.
+// expect-error: a loop parameter cannot be a pack or have a default
+// upstream-output: 12
+#include <iostream>
+#include <vector>
+
+main: () = {
+    v: std::vector<int> = (1, 2);
+    for v do (e: int = 5) { std::cout << e; }
+    std::cout << "\n";
+}

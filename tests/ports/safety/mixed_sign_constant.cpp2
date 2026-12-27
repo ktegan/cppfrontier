@@ -1,0 +1,28 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=": a constant declared
+// with `==` as a non-negative integer literal compares with either signedness,
+// as the literal does: one of a namespace, a type, a function or a template.
+#include <iostream>
+#include <string>
+N: i32 == 10;
+U: u32 == 10;
+D :== 7;
+ns: namespace = { K: i64 == 3; }
+T: type = {
+    public C: i32 == 4;
+    f: (u: u32) -> bool = u < C;
+}
+shared: <V: i32> (u: u32) -> bool = {
+    L: i32 == 8;
+    return u < L;
+}
+show: (a: bool, b: bool, c: bool, d: bool) = { std::cout << a << b << c << d << "\n"; }
+main: () = {
+    u: u32 = 3;
+    M: i32 == 5;
+    show(u < N, N <= u, u > M, M >= u);
+    show(0 <= u < N, u < (D), u < ns::K, u < T::C);
+    show(T::f(u), u == M, u == T::C, shared<5>(u));
+    show(M < U, N < M, N > u > M, u <= N);
+    less := :(v: u32) -> bool = v < N;
+    std::cout << less(u) << "\n";
+}

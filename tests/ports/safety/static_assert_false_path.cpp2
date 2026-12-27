@@ -1,0 +1,25 @@
+// Source: written for cppfrontier. `static_assert(false)` ends a path, as no
+// program that reaches it compiles: an `if constexpr` branch that a template
+// rejects needs no return and initializes nothing, also as
+// `static_assert((false), message)`.
+#include <iostream>
+#include <string>
+
+kind: <T> (x: T) -> int = {
+    if constexpr std::is_integral_v<T> { return 1; }
+    else if constexpr std::is_floating_point_v<T> { return 2; }
+    else { static_assert(false, "unsupported type"); }
+}
+scaled: <T> (x: T) -> T = {
+    r: T;
+    if constexpr std::is_arithmetic_v<T> { r = x * 2; }
+    else { static_assert((false), "not arithmetic"); }
+    return r;
+}
+named: <T> (x: T) -> (r: std::string) = {
+    if constexpr std::is_same_v<T, int> { r = "int"; }
+    else { static_assert(false); }
+}
+main: () = {
+    std::cout << kind(1) << kind(2.5) << " " << scaled(21) << " " << named(1) << "\n";
+}

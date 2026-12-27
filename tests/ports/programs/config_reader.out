@@ -1,0 +1,13 @@
+name                   = [demo]
+server.debug           = [Yes]
+server.host            = [example.org]
+server.limits.max_clients = [250]
+server.limits.tags     = [alpha, beta ,gamma,  delta]
+server.limits.timeout  = [soon]
+server.motd            = [Hello	world
+"quoted"]
+server.port            = [8080]
+port 8080 timeout 30
+debug 1 missing 0
+tags: <alpha> <beta> <gamma> <delta>
+error: line 13: cannot parse 'this line is broken'

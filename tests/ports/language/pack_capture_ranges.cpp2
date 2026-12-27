@@ -1,0 +1,37 @@
+// Source: expressions.md "Captures" and functions.md "Loops": a capture of a
+// pack, `xs$...` or `(xs + 1)$...`, captures each element, and a function
+// expression iterates it as a list, `for (xs$...)`, also of a whole item,
+// `for (-xs$...)`, initializes a list from it, and counts it in an inspect
+// subject, `sizeof...(xs$)`. A function expression whose expression body
+// ends with `;` expands over a pack captured in it, `(:() -> int = xs$;...)`,
+// one function expression for each element.
+#include <functional>
+#include <iostream>
+#include <vector>
+a: (xs...: int) -> int = {
+    f := :() -> int = { r := 0; for (xs$...) do (x) r += x; return r; };
+    return f();
+}
+b: (xs...: int) -> int = {
+    f := :() -> int = { r := 0; for ((xs + 1)$...) do (x) r += x; return r; };
+    return f();
+}
+c: (xs...: int) -> std::size_t = {
+    f := :() -> std::size_t = { v: std::vector<int> = (xs$...); return v.size(); };
+    return f();
+}
+d: (xs...: int) -> int = {
+    f := :() -> int = inspect sizeof...(xs$) -> int { is 2 = (0 + ... + xs$); is _ = -1; };
+    return f();
+}
+e: (xs...: int) -> int = {
+    f := :() -> int = { r := 0; for (-xs$...) do (x) r += x; return r; };
+    return f();
+}
+g: (xs...: int) -> std::vector<std::function<int()>> = (:() -> int = xs$ * 10;...);
+h: (xs...: int) -> int = (:() -> int = xs$;() + ...);
+main: () = {
+    std::cout << a(1, 2) << b(1, 2) << c(1, 2, 3) << d(4, 5) << d(1) << e(1, 2) << "\n";
+    fs := g(4, 5);
+    std::cout << fs.ssize() << fs[0]() << fs[1]() << h(1, 2, 3) << "\n";
+}

@@ -1,0 +1,39 @@
+// Source: metafunctions.md @autodiff and notes/autodiff_status.md (function
+// calls, type definitions, higher order): two @autodiff types in one namespace
+// call the same function and use the same type, whose derivatives the first
+// @autodiff generates and the second uses; a third with `order=2` generates
+// its own Taylor derivative of the function, which follows the function, so
+// the type named `taylor` after it is not taken for the `cpp2::taylor` its
+// signature names. The derivatives are checked against the exact ones.
+// Upstream cppfront generates `helper_d` and `point_d` twice, which does not
+// compile.
+#include <cmath>
+#include <iostream>
+
+n: namespace = {
+point: type = {
+    public a: double = 0.0;
+    scale: (this, s: double) -> (r: double) = { r = s * a; }
+}
+helper: (x: double) -> (r: double) = { r = x * x; }
+first: @autodiff type = {
+    f: (x: double) -> (r: double) = { p: point = (); p.a = x; r = helper(x) * p.scale(x); }
+}
+second: @autodiff type = {
+    g: (x: double) -> (r: double) = { p: point = (); p.a = x * x; r = helper(x) + p.scale(x); }
+}
+taylor: @autodiff<"order=2"> type = {
+    g: (x: double) -> (r: double) = { r = helper(x) * x; }
+}
+}
+
+main: () = {
+    for (0.5, 1.5) do (x) {
+        d: cpp2::taylor<double, 2> = (1.0);
+        t := n::taylor::g_d(x, d);
+        std::cout << "x = " << x << ": first " << (std::abs(n::first::f_d(x, 1.0).r_d - 4.0 * x * x * x) < 1e-12)
+                  << ", second " << (std::abs(n::second::g_d(x, 1.0).r_d - (2.0 * x + 3.0 * x * x)) < 1e-12)
+                  << ", taylor " << (std::abs(t.r_d[1] - 3.0 * x * x) < 1e-12) << (std::abs(t.r_d[2] - 6.0 * x) < 1e-12)
+                  << "\n";
+    }
+}

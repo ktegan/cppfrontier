@@ -1,0 +1,21 @@
+// Source: types.md "Type aliases and object aliases": a nested type's
+// constant that names a constant of a type enclosing it, unqualified (`a`)
+// or qualified (`Outer::a`), is defined out of line, after the types, when
+// that constant names the nested type that encloses it there (`Inner::b`),
+// so it cannot be defined before that type; one whose constant names no
+// such type (`Outer::c`) stays in the class.
+Outer: type = {
+    a: int == Inner::b + 1;
+    Inner: type = {
+        b: int == 20;
+        e: int == a + 100;
+        Deep: type = { f: int == Outer::a + c; }
+        g: int == Outer::c * 2;
+        public arr: std::array<int, g> = ();
+    }
+    c: int == 10;
+}
+main: () = {
+    i: Outer::Inner = ();
+    std::cout << Outer::Inner::e << " " << Outer::Inner::Deep::f << " " << i.arr.ssize() << "\n";
+}

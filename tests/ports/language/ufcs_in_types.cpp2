@@ -1,0 +1,33 @@
+// Source: Cpp1 `decltype` and array bounds over calls, ported. In a function
+// body, `x.f()` in a type, `decltype(s.v.sq())` or `std::array<int, n.sq()>`,
+// is a UFCS call, as elsewhere in the body. In a signature and a `requires`
+// clause it calls the namespace's UFCS function object for `f`, which the
+// template's declaration and definition both name, also for a receiver of
+// fundamental type (`N: int`) and a dependent one (`x: T`, `T(2)`), which
+// argument-dependent lookup may find (`found(N::W())`).
+// Upstream emits UFCS lambdas in signatures, so the declaration and the
+// definition do not match.
+sq: (x: int) -> int == x * x;
+S: type = { public v: int = 3; get: (this) -> int = v; }
+body: (s: S) = {
+    x: decltype(s.get()) = 5;
+    y: decltype(s.v.sq()) = 6;
+    n: int == 2;
+    a: std::array<int, n.sq()> = ();
+    std::cout << x << " " << y << " " << a.size() << "\n";
+}
+bound: <N: int> (a: std::array<int, N.sq()>) -> std::ptrdiff_t = a.ssize();
+literal: <T> (x: T) -> T requires ((2).sq() == 4) = x;
+result: <N: int> () -> decltype(N.sq()) requires (N.sq() == 4) = N;
+dependent: <T> (x: T) -> decltype(x.sq()) requires (T(2).sq() == 4) = x.sq();
+N: namespace = {
+    W: @value type = { public n: int = 2; }
+    twice: (w: W) -> int = w.n * 2;
+}
+found: <V> (x: V) -> int requires std::is_same_v<decltype(x.twice()), int> = x.twice();
+main: () = {
+    body(S());
+    a: std::array<int, 4> = ();
+    std::cout << bound<2>(a) << " " << literal(3) << " " << result<2>() << " " << dependent(3) << " "
+              << found(N::W()) << "\n";
+}

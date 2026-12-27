@@ -1,0 +1,38 @@
+// Source: types.md "virtual", and cppreference "Destructors" (pure virtual
+// destructors): a body-less virtual destructor makes its type abstract, and
+// still has a definition, which each derived destructor calls.
+// Exercises a pure virtual destructor in a type and in a type template.
+// Upstream declares it pure without a definition, so the program does not link.
+#include <iostream>
+#include <memory>
+#include <type_traits>
+
+shape: type = {
+    operator=: (virtual move this);
+    area: (virtual this) -> int;
+}
+
+square: type = {
+    this: shape = ();
+    side: int = 3;
+    operator=: (override move this) = { std::cout << "~square\n"; }
+    area: (override this) -> int = side * side;
+}
+
+holder: <T> type = {
+    operator=: (virtual move this);
+    public value: T = ();
+}
+
+int_holder: type = {
+    this: holder<int> = ();
+}
+
+main: () = {
+    std::cout << std::is_abstract_v<shape> << std::is_abstract_v<holder<int>>
+              << std::is_abstract_v<int_holder> << "\n";
+    s: std::unique_ptr<shape> = std::make_unique<square>();
+    std::cout << s*.area() << "\n";
+    h: int_holder = ();
+    std::cout << h.value << "\n";
+}

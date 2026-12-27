@@ -1,0 +1,5 @@
+#include "a.h2"
+n: namespace = {
+fresh: () -> int = item().v;
+value_at: (p: *item) -> int = p*.v;
+}

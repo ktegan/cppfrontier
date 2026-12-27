@@ -1,0 +1,31 @@
+// `x++` and `x--` change `x` and are not values (LANGUAGE.md, "`++` and
+// `--`"), so nothing depends on which of Cpp1's `++x` and `x++` they are: not
+// in an initializer, assignment, argument, subscript, condition, return,
+// capture, interpolation or expression body.
+// expect-error: increment_value_error.cpp2(20,10): error: 'n++' is not a value - write 'n++;' as a statement and use 'n' after it for the new value, or before it for the old one
+// expect-error: increment_value_error.cpp2(21,9): error: 'n--' is not a value
+// expect-error: increment_value_error.cpp2(22,14): error: 'n++' is not a value
+// expect-error: increment_value_error.cpp2(22,20): error: 'n++' is not a value
+// expect-error: increment_value_error.cpp2(23,7): error: 'n--' is not a value
+// expect-error: increment_value_error.cpp2(24,8): error: 'n++' is not a value
+// expect-error: increment_value_error.cpp2(25,23): error: 'n++' is not a value
+// expect-error: increment_value_error.cpp2(26,20): error: 'v[0]++' is not a value
+// expect-error: increment_value_error.cpp2(27,28): error: 'x++' is not a value
+// expect-error: increment_value_error.cpp2(29,9): error: 'p*++' is not a value
+// expect-error: increment_value_error.cpp2(30,12): error: 'n--' is not a value
+add: (a: int, b: int) -> int = a + b;
+main: () -> int = {
+    n := 1;
+    v: std::vector<int> = (1, 2, 3);
+    a := n++;
+    a = n--;
+    _ = add((n++), n++);
+    v[n--] = 1;
+    if n++ > 1 { }
+    f := :() -> int = n++$;
+    std::cout << "(v[0]++)$\n";
+    g := :(inout x: int) = x++;
+    p := n&;
+    _ = p*++ + a + f(); g(v[1]);
+    return n--;
+}

@@ -1,0 +1,7 @@
+// cppfrontier: rejects a constraint that names a type.
+// upstream: emits the type where Cpp1 expects a concept.
+// expect-error: 'int' is not a concept, so it cannot constrain '_'
+// upstream-cpp1-error: is not a template
+f: (x: _ is int) = { _ = x; }
+
+main: () = { f(1); }

@@ -1,0 +1,29 @@
+// Source: cppreference "Template parameters" (non-type template parameters of
+// class type). A typed value ':T = (a, b)' whose type has its own template
+// argument list with a ',' is one template argument, in a type, an alias, a
+// call and a list that holds other arguments. Upstream reads the call
+// `sum<:std::array<int, 3> = (1, 2, 3)>()` as comparisons.
+#include <array>
+#include <iostream>
+#include <utility>
+
+holder: <D: std::pair<int, int>, K: int = 0> type = {
+    get: (this) -> int = D.first + D.second + K;
+}
+
+scaled: <D: std::pair<int, int>, K: int> () -> int = D.second * K;
+
+sum: <D: std::array<int, 3>> () -> int = D[0] + D[1] + D[2];
+
+fixed: type == holder<:std::pair<int, int> = (5, 6), 1>;
+
+main: () = {
+    h: holder<:std::pair<int, int> = (1, 2)> = ();
+    std::cout << h.get() << "\n";
+    std::cout << scaled<:std::pair<int, int> = (3, 4), 5>() << "\n";
+    f: fixed = ();
+    std::cout << f.get() << "\n";
+    std::cout << sum<:std::array<int, 3> = (1, 2, 3)>() << "\n";
+    a: std::array<int, (:std::pair<int, int> = (1, 2)).second> = ();
+    std::cout << a.size() << "\n";
+}

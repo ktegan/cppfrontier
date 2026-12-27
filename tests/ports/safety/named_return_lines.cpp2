@@ -1,0 +1,36 @@
+// Source: the #line mapping of named return values: each is declared on the
+// line of its name, on the header's line or a later one, so a failing check in
+// its initializer reports that line. Each `z(__LINE__, n)` is on line n.
+failures: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+record: (msg: *const char, copy where: std::source_location) = {
+    _ = msg;
+    throw(cpp2::unchecked_narrow<int>(where.line()));
+}
+expect: (want: int, f: std::function<() -> void>) = {
+    try { f(); std::cout << "line " << want << " did not fail\n"; failures++; }
+    catch (got: int) { _ = z(got, want); }
+}
+v: std::vector<int> = (1, 2);
+one: (i: int) -> (r: int = v[i]) = { r += z(__LINE__, 18); }
+two: (i: int)
+    -> (a: int = z(__LINE__, 20),
+
+        b: int = v[i] + z(__LINE__, 22))
+    pre(i != 0)
+= {
+    a += z(__LINE__, 25);
+}
+main: () = {
+    cpp2::bounds_safety.set_handler(record);
+    cpp2::cpp2_default.set_handler(record);
+    _ = one(0);
+    _ = two(1);
+    expect(18, :() = { _ = one(2); });
+    expect(22, :() = { _ = two(2); });
+    expect(23, :() = { _ = two(0); });
+    std::cout << "failures: " << failures << "\n";
+}

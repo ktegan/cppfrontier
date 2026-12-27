@@ -1,0 +1,19 @@
+// Source: hello-world.md "Order-independent by default": a constant that
+// constructs a type before the type in the source, whose constructor is
+// defined after the types (here because it names a later type), follows that
+// definition, also in a namespace and with a template type.
+one: V == 1;
+two :== V(2).n + N::W<int>(3).n;
+N: namespace = {
+    three: W<int> == 4;
+    W: <T> type = {
+        public n: T = 0;
+        operator=: (out this, x: T) == { n = x + Helper().extra; }
+    }
+}
+V: type = {
+    public n: int = 0;
+    operator=: (out this, x: int) == { n = x + Helper().extra; }
+}
+Helper: type = { public extra: int = 100; }
+main: () = { std::cout << one.n << " " << two << " " << N::three.n << "\n"; }

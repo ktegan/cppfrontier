@@ -1,0 +1,45 @@
+// Source: metafunctions.md "Applying metafunctions using @" and the built-in
+// metafunctions: each applies to the type as the ones before it left it, so
+// a metafunction that forbids a member another generates cannot follow it.
+// The error names both, once, at the type, rather than calling the member
+// user-written. @polymorphic_base "is not copyable", and @interface protects
+// its copy, so neither can follow a metafunction that leaves the copy to
+// Cpp1. Upstream reports the generated members as written ones, or emits Cpp1
+// that does not compile for `@singleton @value` and `@enum @polymorphic_base`,
+// and accepts a copyable `@struct @polymorphic_base` and a polymorphic
+// `@struct @interface`.
+// expect-error: (28,1): error: '@enum' cannot follow '@value', which generates 'operator<=>'
+// expect-error: (29,1): error: '@value' cannot follow '@singleton', which generates a default constructor
+// expect-error: (30,1): error: '@singleton' cannot follow '@value', which generates a copy constructor
+// expect-error: (31,1): error: '@polymorphic_base' cannot follow '@enum', which leaves the type copyable
+// expect-error: (32,1): error: '@polymorphic_base' cannot follow '@struct', which leaves the type copyable
+// expect-error: (33,1): error: '@value' cannot follow '@interface', which generates a copy constructor
+// expect-error: (34,1): error: '@union' cannot follow '@enum', which generates '_value'
+// expect-error: (35,1): error: '@flag_enum' cannot follow '@enum', which generates '_value'
+// expect-error: (36,1): error: '@weakly_ordered' cannot follow '@enum', which generates 'operator<=>'
+// expect-error: (37,1): error: '@cpp1_rule_of_zero' cannot follow '@polymorphic_base', which generates a destructor
+// expect-error: (38,1): error: '@enum' cannot follow '@union', which generates '_storage'
+// expect-error: (40,1): error: '@struct' cannot follow '@value', which generates a copy constructor
+// expect-error: (40,28): error: a struct may not have a user-defined operator=
+// expect-error: (41,28): error: an enum may not have a user-defined operator<=>
+// expect-error: (42,1): error: '@encapsulated' cannot follow '@regex', which generates 'regex'
+// expect-error: (43,1): error: '@interface' cannot follow '@struct', which leaves the type copyable
+// expect-error: (44,1): error: '@interface' cannot follow '@cpp1_rule_of_zero', which leaves the type copyable
+a: @value @enum type = { x; y; }
+b: @singleton @value type = { x: int = 0; }
+c: @value @singleton type = { x: int = 0; }
+d: @enum @polymorphic_base type = { x; y; }
+e: @struct @polymorphic_base type = { x: int = 0; }
+f: @interface @value type = { g: (this); }
+h: @enum @union type = { x; y; }
+i: @enum @flag_enum type = { x; y; }
+k: @enum @weakly_ordered type = { x; y; }
+l: @polymorphic_base @cpp1_rule_of_zero type = { x: int = 0; }
+m: @union @enum type = { x: int; y: std::string; }
+// Written members are reported as written.
+n: @value @struct type = { operator=: (out this, x: int) = { } }
+o: @enum @ordered type = { operator<=>: (this, that) -> std::strong_ordering; x; }
+p: @regex @encapsulated type = { regex := "a+"; }
+q: @struct @interface type = { g: (this) -> int; }
+r: @cpp1_rule_of_zero @interface type = { g: (this); }
+main: () = { }

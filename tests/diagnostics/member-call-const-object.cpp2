@@ -1,0 +1,7 @@
+// expect-error: 5:22 [ufcs-no-viable]
+#include <vector>
+f: () = {
+    v: const std::vector<int> = (1, 2);
+    if v.empty() { v.push_back(3); }
+}
+main: () = { f(); }

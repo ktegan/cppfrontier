@@ -1,0 +1,11 @@
+// Source: functions.md: an expression body deduces the result type, which a
+// call needs defined. `p(x)` with `x: int` selects `q: (x: int)`, the
+// overload that takes an `int` as it is, which calls `p` again: a cycle no
+// order meets, though `q` has another overload.
+// Upstream: emits them in source order, which the Cpp1 compiler rejects.
+// expect-error: no declaration order: 'p' (line 8) needs 'q' (line 9) defined, which needs 'p' (line 8) defined
+#include <iostream>
+p: (x: int) -> _ = q(x);
+q: (x: int) -> _ = p(x);
+q: (x: double) -> _ = x;
+main: () = { std::cout << q(1.0) << "\n"; }

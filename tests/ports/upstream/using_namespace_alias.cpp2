@@ -1,0 +1,14 @@
+// cppfrontier: a using-directive that names a namespace alias applies from where it
+//   is written, after the alias.
+// upstream: writes the directive at the top of its namespace, ahead of the alias.
+// upstream-cpp1-error: is not a namespace-name
+#include <iostream>
+
+M: namespace = {
+    N: namespace = { x: int = 1; }
+    A: namespace == N;
+    using A::_;
+    f: () -> int = x;
+}
+
+main: () = { std::cout << M::f() << "\n"; }

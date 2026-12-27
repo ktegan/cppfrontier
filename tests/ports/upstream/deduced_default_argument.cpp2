@@ -1,0 +1,10 @@
+// cppfrontier: prints 3. A parameter whose type is deduced from its default gets a
+//   template parameter with that type as default, so the argument may be omitted.
+// upstream: emits `auto const& y = 2`, and Cpp1 deduces nothing from a default
+//   argument.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+
+add: (x: int, y := 2) -> int = x + y;
+
+main: () = { std::cout << add(1) << "\n"; }

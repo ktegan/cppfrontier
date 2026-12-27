@@ -1,0 +1,12 @@
+// A spaced '> >' is two tokens, never the shift '>>'; it still closes two
+// template argument lists.
+// expect-error: (8,18): error: '>' is not part of an expression - is an operand missing?
+// expect-error: (9,16): error: '>' is not part of an expression - is an operand missing?
+// expect-error: (10,33): error: '>' is not part of an expression - is an operand missing?
+
+v: std::vector<std::vector<int> > = ();
+f: () -> int = 8 > > 1;
+g: (x: int = 8 > > 1) = { }
+h: () = { x: std::array<int, (8 > > 1)> = (); }
+
+main: () = { std::cout << v.ssize() << "\n"; }

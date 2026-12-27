@@ -1,0 +1,177 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a plugin host: an @interface and a @polymorphic_base
+// combined as bases, std::unique_ptr ownership passed by move parameters,
+// is and as on polymorphic objects, @flag_enum capabilities, @hashable
+// @value keys in a std::unordered_map with a @basic_value hasher, and
+// @union settings. Upstream: a @basic_value hasher, whose explicit default
+// constructor std::unordered_map cannot call.
+
+capability: @flag_enum<u8> type = {
+    read;
+    write;
+    network;
+    admin;
+}
+
+plugin_key: @hashable @value type = {
+    public vendor: std::string = "";
+    public name: std::string = "";
+    public major: int = 0;
+    operator=: (out this, v: std::string, n: std::string, m: int) = {
+        vendor = v;
+        name = n;
+        major = m;
+    }
+}
+
+key_hash: @basic_value type = {
+    operator(): (this, k: plugin_key) -> std::size_t = k.hash();
+}
+
+setting: @union type = {
+    flag: bool;
+    number: i64;
+    text: std::string;
+}
+
+show_setting: (s: setting) -> std::string = {
+    if s.is_flag() { return "flag:" + cpp2::to_string(s.flag()); }
+    if s.is_number() { return "number:(s.number())$"; }
+    if s.is_text() { return "text:'(s.text())$'"; }
+    return "empty";
+}
+
+plugin: @interface type = {
+    name: (this) -> std::string;
+    needs: (this) -> capability;
+    run: (inout this, input: std::string) -> std::string;
+}
+
+stateful: @polymorphic_base type = {
+    runs: int = 0;
+    count_run: (inout this) -> int = { runs++; return runs; }
+    total_runs: (this) -> int = runs;
+}
+
+upper: type = {
+    this: plugin;
+    this: stateful = ();
+    name: (override this) -> std::string = "upper";
+    needs: (override this) -> capability = capability::read;
+    run: (override inout this, input: std::string) -> std::string = {
+        _ = count_run();
+        r := input;
+        for r do (inout c) { c = unchecked_narrow<char>(std::toupper(c as u8)); }
+        return r;
+    }
+}
+
+reverse: type = {
+    this: plugin;
+    this: stateful = ();
+    name: (override this) -> std::string = "reverse";
+    needs: (override this) -> capability = capability::read | capability::write;
+    run: (override inout this, input: std::string) -> std::string = {
+        _ = count_run();
+        return std::string(input.rbegin(), input.rend());
+    }
+}
+
+fetch: type = {
+    this: plugin = ();
+    host: std::string = "";
+    operator=: (out this, h: std::string) = { host = h; }
+    name: (override this) -> std::string = "fetch";
+    needs: (override this) -> capability = capability::network | capability::read;
+    run: (override inout this, input: std::string) -> std::string = "GET (host)$/(input)$";
+}
+
+host: type = {
+    plugins: std::vector<std::unique_ptr<plugin>> = ();
+    granted: capability = capability::read;
+    keys: std::unordered_map<plugin_key, std::size_t, key_hash> = ();
+    settings: std::map<std::string, setting> = ();
+
+    operator=: (out this, g: capability) = { granted = g; }
+
+    install: (inout this, key: plugin_key, move p: std::unique_ptr<plugin>) -> bool = {
+        if keys.contains(key) { return false; }
+        missing := p*.needs();
+        missing.clear(granted);
+        if missing != capability::none {
+            std::cout << "refuse (p*.name())$: missing (missing.to_string())$\n";
+            return false;
+        }
+        keys[key] = plugins.size();
+        plugins.push_back(move p);
+        return true;
+    }
+
+    configure: (inout this, name: std::string, v: setting) = {
+        settings[name] = v;
+    }
+
+    pipeline: (inout this, input: std::string) -> std::string = {
+        s := input;
+        for plugins do (inout p) {
+            s = p*.run(s);
+        }
+        return s;
+    }
+
+    stats: (this) = {
+        for plugins do (p) {
+            kind := "plain";
+            if p.get()* is stateful {
+                kind = "stateful";
+            }
+            runs := 0;
+            if p.get()* is upper { runs = (p.get()* as upper).total_runs(); }
+            else if p.get()* is reverse { runs = (p.get()* as reverse).total_runs(); }
+            std::cout << "  (p*.name())$ (kind)$ runs=(runs)$ needs=(p*.needs().to_string())$\n";
+        }
+        for settings do (kv) {
+            std::cout << "  setting (kv.first)$ = (show_setting(kv.second))$\n";
+        }
+    }
+
+    find: (this, key: plugin_key) -> * plugin = {
+        it := keys.find(key);
+        if it == keys.end() { return nullptr; }
+        return plugins[it*.second].get();
+    }
+}
+
+main: () = {
+    h: host = (capability::read | capability::write);
+    std::cout << "install upper (h.install(:plugin_key = (\"acme\", \"upper\", 1), std::make_unique<upper>()))$\n";
+    std::cout << "install reverse (h.install(:plugin_key = (\"acme\", \"reverse\", 2), std::make_unique<reverse>()))$\n";
+    std::cout << "install fetch (h.install(:plugin_key = (\"web\", \"fetch\", 1), std::make_unique<fetch>(\"example.org\")))$\n";
+    std::cout << "install upper again (h.install(:plugin_key = (\"acme\", \"upper\", 1), std::make_unique<upper>()))$\n";
+
+    s: setting = ();
+    s.set_number(42);
+    h.configure("limit", s);
+    s.set_text("hello");
+    h.configure("greeting", s);
+    s.set_flag(true);
+    h.configure("verbose", s);
+
+    std::cout << h.pipeline("hello world") << "\n";
+    std::cout << h.pipeline("cpp2") << "\n";
+    h.stats();
+
+    p := h.find(:plugin_key = ("acme", "reverse", 2));
+    if p {
+        std::cout << "found (p*.name())$\n";
+        if p* is reverse {
+            std::cout << "  it is a reverse, runs ((p* as reverse).total_runs())$\n";
+        }
+    }
+    q := h.find(:plugin_key = ("web", "fetch", 1));
+    std::cout << "fetch found (q != nullptr)$\n";
+
+    all := capability::read | capability::write | capability::network | capability::admin;
+    std::cout << "all (all.to_string())$ has admin (all.has(capability::admin))$\n";
+    std::cout << "hash equal (plugin_key(\"a\", \"b\", 1).hash() == key_hash()(plugin_key(\"a\", \"b\", 1)))$\n";
+}

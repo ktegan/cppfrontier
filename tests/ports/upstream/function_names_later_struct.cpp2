@@ -1,0 +1,8 @@
+// cppfrontier: prints 3. The declaration of `f` follows the Cpp1 line that declares
+//   `thing`.
+// upstream: emits it before the Cpp1 lines.
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+f: (t: thing) -> int = t.n;
+struct thing { int n = 3; };
+main: () = { t: thing = (); std::cout << f(t) << "\n"; }

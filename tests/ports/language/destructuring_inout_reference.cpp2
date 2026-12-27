@@ -1,0 +1,14 @@
+// Destructuring (docs/language/destructuring.md): an element bound by
+// reference passed to an `inout` parameter changes the object it refers to, through
+// `std::tie` or a `cpp1_ref` element type.
+grow: (inout s: std::string) = { s += "!"; }
+main: () = {
+    s: std::string = "a";
+    t: std::string = "b";
+    (a, b) := std::tie(s, t);
+    grow(a);
+    r: std::tuple<cpp1_ref<std::string>, int> = (s, 1);
+    (c, d) := r;
+    grow(c);
+    std::cout << s << " " << b << " " << d << " " << t << "\n";
+}

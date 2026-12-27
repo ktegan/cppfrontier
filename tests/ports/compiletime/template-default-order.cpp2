@@ -1,0 +1,30 @@
+// Source: declarations.md "Template parameters" and hello-world.md
+// "Order-independent by default": a template parameter default may name a
+// type or a function declared later, as `width()` is in the requires-clause
+// type `grid`. Such a type is forward-declared without its defaults,
+// then again with them after all type forward declarations. Upstream emits
+// the defaults on the first forward declaration, where the later type is not
+// yet declared.
+N: namespace = {
+    holder: <T, A: type = alloc<T>> type = {
+        public a: A = ();
+        size: (this) -> int = a.n;
+    }
+}
+fn: <T, A: type = N::alloc<T>> (x: T) -> int = A().n + x;
+N: namespace = {
+    alloc: <T> type = { public n: int = sizeof(T); }
+}
+grid: <T: type, W: int = width()> type
+    requires (W > 0)
+= {
+    public cells: std::array<T, W> = ();
+}
+fw: <W: int = width()> () -> int = W + 1;
+width: () -> int == base * 2;
+base :== 2;
+main: () = {
+    h: N::holder<int> = ();
+    g: grid<int> = ();
+    std::cout << h.size() << " " << fn(1) << " " << g.cells.ssize() << fw() << "\n";
+}

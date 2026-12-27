@@ -1,0 +1,52 @@
+// Source: hello-world.md "Order-independent by default" and mixed.md: Cpp1
+// code may use the Cpp2 declarations of its file. A Cpp1 line that names a
+// later Cpp2 type follows its definition, and one that names a later
+// function its declaration, so `cpp1_area` can hold a `rect` and call
+// `area`; one that names a later object, constexpr or deduced function, or a
+// constant, follows its definition, so `cpp1_global` reads `later_obj`
+// initialized and `static_assert` and `constexpr` lines evaluate them, also
+// inside an `#if`. One that holds an operator token and names `rect` follows
+// the declarations of the later free operator functions of `rect`, so
+// `doubled` calls `operator+`, as does one naming the Cpp1 type `cpp1_point`,
+// whose `operator+` follows only the line declaring it. A Cpp1 line that declares the name,
+// `namespace other { struct rect; }`, does not name the Cpp2 one, but a
+// using-declaration, `using ::rect;`, does.
+// Upstream: emits the Cpp1 lines first, where none of these compiles.
+#include <iostream>
+#include <type_traits>
+
+namespace other { struct rect { int z = 0; }; }
+inline int cpp1_area() { rect r; r.w = 2; r.h = 3; return area(r); }
+int cpp1_global = later_obj + 1;
+inline rect doubled(rect r) { return r + r; }
+struct cpp1_point { int x; };
+inline cpp1_point point_doubled(cpp1_point p) { return p + p; }
+static_assert(std::is_same_v<decltype(make_rect()), rect>);
+static_assert(cx_sum(2, 3) == 5);
+constexpr int k1 = twice(kk);
+inline int deduced_user() { return deduced() + 1; }
+namespace client { using ::rect; using ::area; inline int g() { return area(rect(2, 4)); } }
+#if 1
+inline int region_user() { return in_region() + late().v; }
+#endif
+
+rect: @struct type = { w: int = 0; h: int = 0; }
+area: (r: rect) -> int = r.w * r.h;
+make_rect: () -> rect = (4, 5);
+cx_sum: (a: int, b: int) -> int == a + b;
+twice: (x: int) -> int == x * 2;
+kk: int == 21;
+deduced: () = 100;
+in_region: () -> int = 5;
+late: type = { public v: int = 6; }
+later_obj: int = compute();
+compute: () -> int = 41;
+operator+: (a: rect, b: rect) -> rect = (a.w + b.w, a.h + b.h);
+operator+: (a: cpp1_point, b: cpp1_point) -> cpp1_point = cpp1_point(a.x + b.x);
+
+main: () = {
+    std::cout << cpp1_area() << " " << area(make_rect()) << " " << k1 << " " << deduced_user() << " "
+              << region_user() << " " << other::rect().z << " "
+              << client::g() << " " << cpp1_global << " " << doubled(rect(1, 2)).h << " "
+              << point_doubled(cpp1_point(5)).x << "\n";
+}

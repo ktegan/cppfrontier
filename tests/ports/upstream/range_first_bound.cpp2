@@ -1,0 +1,9 @@
+// cppfrontier: 3 4. The first bound is `n - 2`.
+// upstream: reads `n - (2 ..< n)`.
+// upstream-cpp1-error: no match for
+#include <iostream>
+main: () = {
+    n: int = 5;
+    for n - 2 ..< n do (i) std::cout << i << " ";
+    std::cout << "\n";
+}

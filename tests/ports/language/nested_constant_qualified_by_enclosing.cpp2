@@ -1,0 +1,25 @@
+// Source: types.md "Type aliases and object aliases": a nested type's
+// constant that names a constant of a type enclosing it qualified by that
+// type, `outer::j`, is defined in the nested type, as it is when it names
+// it unqualified, so a data member's array bound can read it; also two
+// levels deep and with a later namespace function in the value.
+outer: type = {
+    inner: type = {
+        k: int == outer::j;
+        q: int == n::base() + outer::j;
+        public arr: std::array<int, k + q> = ();
+        deep: type = {
+            d: int == outer::inner::k * outer::j;
+            public b: std::array<int, d> = ();
+        }
+        public x: deep = ();
+    }
+    j: int == 2;
+    public i: inner = ();
+    size: (this) -> int = unchecked_narrow<int>(i.arr.size() + i.x.b.size());
+}
+n: namespace = { base: () -> int == 3; }
+main: () = {
+    o: outer = ();
+    std::cout << o.size() << " " << outer::inner::q << " " << outer::inner::deep::d << "\n";
+}

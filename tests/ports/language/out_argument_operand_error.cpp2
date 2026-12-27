@@ -1,0 +1,14 @@
+// An `out` argument names the object the callee initializes, a name or a
+// postfix chain from one; `out` applies to the whole argument, so
+// `out y + 1` would pass the address `&y + 1`.
+// expect-error: (11,7): error: an 'out' argument names the object the call initializes, as 'f(out x)' or 'f(out v[i])', not the value of an operator
+// expect-error: (12,7): error: an 'out' argument names the object the call initializes
+f: (out x: int) = { x = 1; }
+r: (inout v: std::vector<int>) -> forward int = v[0];
+main: () = {
+    y: int; f(out y);
+    v: std::vector<int> = (0); f(out v[0]); f(out r(v));
+    f(out y + 1);
+    f(out v[0] * 2);
+    std::cout << y << v[0] << "\n";
+}

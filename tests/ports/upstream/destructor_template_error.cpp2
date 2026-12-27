@@ -1,0 +1,10 @@
+// cppfrontier: rejects a destructor with template parameters.
+// upstream: emits a member template destructor, which Cpp1 does not allow.
+// expect-error: a destructor may not have template parameters
+// upstream-cpp1-error: declared as member template
+X: type = {
+    operator=: (out this) = { }
+    operator=: <T> (move this) = { }
+}
+
+main: () = { x: X = (); _ = x; }

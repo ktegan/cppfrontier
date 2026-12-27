@@ -1,0 +1,24 @@
+// Source: functions.md: an expression body deduces the result type, which a
+// call needs defined. A call waits only for the overloads its arguments may
+// select: `p('x')` and `p(true)` select by a literal's type, `N::b(1)` by
+// qualified name, and `twice(t)` of a `N::T` finds by argument-dependent
+// lookup only the `twice` that takes a `T`, not the one that calls `run`.
+// Upstream: emits them in source order, which the Cpp1 compiler rejects.
+#include <iostream>
+p: (c: char) -> _ = 1;
+p: (b: bool) -> _ = p('x') + 1;
+p: (i: int) -> _ = p(true) + p('y') + i;
+N: namespace = {
+    a: (x: double) -> _ = N::b(1) + x;
+    b: (x: int) -> _ = x * 2;
+    b: (x: double) -> _ = N::a(x);
+}
+M: namespace = {
+    run: (t: N::T) -> _ = twice(t) + 1;
+}
+N: namespace = {
+    T: type = { public v: int = 4; }
+    twice: (t: T) -> _ = t.v * 2;
+    twice: (x: int) -> _ = M::run(T()) + x;
+}
+main: () = { std::cout << p(0) << " " << N::b(0.5) << " " << N::twice(1) << "\n"; }

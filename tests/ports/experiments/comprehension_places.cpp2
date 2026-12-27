@@ -1,0 +1,44 @@
+// Experiment comprehension: a comprehension is parsed wherever an expression
+// is: a namespace-scope and a local constant, a capture, also one in an
+// interpolation, a member's initializer and a contract's group and message.
+// flags: -experiment=comprehension
+#include <iostream>
+#include <string>
+#include <vector>
+
+total: <R> (copy r: R) -> int == {
+    s := 0;
+    for r do (e) { s += e; }
+    return s;
+}
+squares: int == total(for (1, 2, 3) do (x) yield x * x);
+view: _ == for (1, 2) do (x) yield x + 1;
+
+group: type = {
+    code: int;
+    operator=: (out this, c: int) = { code = c; }
+    is_active: (this) -> bool = true;
+    report_violation: (this, message: *const char = "") = { std::cout << "group (code)$: (message)$\n"; }
+}
+
+holder: type = {
+    public sum: int = total(for (1, 2) do (x) yield x * 10);
+}
+
+checked: (n: int) -> int
+    pre<group(total(for (1, 2) do (x) yield x))>(n > 0, "sum (total(for (3, 4) do (x) yield x))$")
+= n;
+
+main: () = {
+    xs: std::vector<int> = (1, 2, 3);
+    f := :() -> int = total((for xs do (x) yield x + 1)$);
+    std::cout << f() << "\n";
+    g := :() -> std::string = "sum (total(for xs$ do (x) yield x + 2))$";
+    std::cout << g() << "\n";
+    local: int == total(for (4, 5) do (x) yield x);
+    std::cout << squares << " " << local << " " << holder().sum << "\n";
+    for view do (y) std::cout << y << " ";
+    std::cout << "\n";
+    _ = checked(1);
+    _ = checked(0);
+}

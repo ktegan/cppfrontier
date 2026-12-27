@@ -1,0 +1,15 @@
+// cppfrontier: rejects a fundamental type after the global `::`, since it is a
+//   keyword in no namespace.
+// upstream: emits `::int`.
+// Source: common.md "Fundamental data types".
+// expect-error: (9,4): error: 'int' is a fundamental type, which is in no namespace - write 'int', not '::int'
+// expect-error: (12,15): error: 'int' is a fundamental type, which is in no namespace - write 'int', not '::int'
+// expect-error: (13,8): error: 'i32' is a fundamental type, which is in no namespace - write 'i32', not '::i32'
+// upstream-cpp1-error: expected id-expression before
+x: ::int = 1;
+main: () = {
+    n := 1;
+    b := n is ::int;
+    a: ::i32 = cpp2::i32(2);
+    std::cout << b << a;
+}

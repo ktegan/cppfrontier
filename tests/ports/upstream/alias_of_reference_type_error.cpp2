@@ -1,0 +1,8 @@
+// cppfrontier: rejects a Cpp1 reference type as an alias's value, as it does as a
+//   declared type.
+// upstream: rejects it as a parse error.
+// expect-error: 'int&' is a Cpp1 reference type; Cpp2 types have no references
+// upstream-error: ';' expected at end of alias declaration
+A: type == int&;
+
+main: () = { }

@@ -1,0 +1,64 @@
+// Source: types.md "operator= is generalized": a type that writes its copy
+// and move constructors, by hand or with `@copy_constructible`, has no
+// assignment, so as for a `@polymorphic_base`, a derived type's
+// `(out this, that)` gives no assignments that would assign it, also when
+// the base is declared after the derived type, or when its converting
+// constructor gives an assignment from its parameter. A base with only
+// `(out this, that)` is assignable, and so are the types derived from it.
+Late: type = {
+    this: LateBase = ();
+    public n: int = 2;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { LateBase = that; n = that.n; }
+}
+LateBase: @copy_constructible type = {
+    public id: int = 1;
+    operator=: (out this) = { }
+}
+Base: type = {
+    public id: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { id = that.id; }
+    operator=: (out this, move that) = { id = that.id; }
+}
+Derived: <T> type = {
+    this: Base = ();
+    public n: T = 2;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { Base = that; n = that.n; }
+}
+Converting: type = {
+    public id: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, x: int) = { id = x; }
+    operator=: (out this, that) = { id = that.id; }
+    operator=: (out this, move that) = { id = that.id; }
+}
+FromConverting: type = {
+    this: Converting = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { Converting = that; }
+}
+Assignable: type = {
+    public id: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { id = that.id; }
+}
+Leaf: type = {
+    this: Assignable = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { Assignable = that; }
+}
+main: () = {
+    l: Late = ();
+    l.n = 5;
+    l2: Late = l;
+    d: Derived<int> = ();
+    d.n = 6;
+    d2: Derived<int> = d;
+    f: FromConverting = ();
+    f.id = 3;
+    f2: FromConverting = f;
+    std::cout << l2.n << d2.n << f2.id << std::is_copy_assignable_v<Late> << std::is_copy_assignable_v<Derived<int>>
+              << std::is_copy_assignable_v<FromConverting> << std::is_copy_assignable_v<Leaf> << "\n";
+}

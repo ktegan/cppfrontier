@@ -1,0 +1,20 @@
+registered 5
+req1@1000 apples -> 1
+req1@1000 apples -> 2
+req2@1000 pears -> 1
+req2@1000 pears -> 2
+req3@1000 apples -> 3
+req3@1000 apples -> 4
+[log1] put apples=1
+[log1] put apples=2
+[log1] put pears=1
+[log1] put pears=2
+[log1] put apples=3
+[log1] put apples=4
+created 12 loggers 1
+error: cycle 2 deep
+int 3
+string hi
+double 2.50
+empty
+other

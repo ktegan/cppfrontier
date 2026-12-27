@@ -1,0 +1,67 @@
+// Source: types.md "memberwise operator=": a written assignment sets a base
+// from one value, by its declared initializer `this: B = (x)` or a leading
+// `B = (x);`, as a member's `assign_braced` does: by the base's assignment
+// from the value when it has one, else from `B{x}`, which may call an
+// explicit constructor, as a polymorphic base, which has no converting
+// assignment, needs, each base of a pack too. A grouped list `((a, b))` is
+// the one element `B{{a, b}}`.
+#include <iostream>
+#include <vector>
+shape: type = {
+    public name: std::string = "shape";
+    operator=: (out this) = { }
+    operator=: (out this, n: std::string) = { name = n; std::cout << "shape(" << n << ") "; }
+    operator=: (out this, that) = { }
+    area: (virtual this) -> double = 0.0;
+}
+circle: type = {
+    this: shape = ("circle");
+    public r: double = 1.0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    operator=: (inout this, rr: double) = { r = rr; }
+    operator=: (inout this, n: std::string) = { shape = (n); }
+    area: (override this) -> double = 3.0 * r * r;
+}
+counter: type = {
+    public k: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, kk: int) = { k = kk; std::cout << "counter(" << kk << ") "; }
+    operator=: (out this, that) = { }
+    operator=: (inout this, kk: int) = { k = kk; std::cout << "counter=" << kk << " "; }
+}
+tally: type = {
+    this: counter = (7);
+    this: std::vector<int> = ((1, 2));
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    operator=: (inout this, kk: int) = { counter = (kk); }
+    operator=: (inout this, s: std::string) = { }
+}
+left: type = { public p: int = 0; operator=: (out this) = { } operator=: (out this, x: int) = { p = x; } operator=: (out this, that) = { } g: (virtual this) -> int = p; }
+right: type = { public q: int = 0; operator=: (out this) = { } operator=: (out this, x: int) = { q = x * 2; } operator=: (out this, that) = { } h: (virtual this) -> int = q; }
+both: <Ts...: type> type = {
+    this: Ts... = (3);
+    operator=: (out this) = { }
+    operator=: (inout this, x: int) = { Ts... = (x); }
+    operator=: (inout this, s: std::string) = { }
+}
+main: () = {
+    c: circle = ();
+    c.name = "x";
+    c = 2.0;
+    std::cout << c.name << " " << c.area() << "\n";
+    c = std::string("disc");
+    std::cout << c.name << " " << c.r << "\n";
+    t: tally = ();
+    t.push_back(3);
+    t = 5;
+    std::cout << t.k << " " << t.size() << "\n";
+    t = std::string("s");
+    std::cout << t.k << " " << t.size() << " " << t[0] << "\n";
+    b: both<left, right> = ();
+    b = 5;
+    std::cout << b.p << b.q << " ";
+    b = std::string("");
+    std::cout << b.p << b.q << "\n";
+}

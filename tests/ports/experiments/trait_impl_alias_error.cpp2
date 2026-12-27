@@ -1,0 +1,20 @@
+// Experiment trait: an implementation for an alias is one for the type it names.
+// flags: -experiment=trait
+// expect-error: 'Make' is already implemented for 'Vec<int>'
+// expect-error: 'Make' is already implemented for 'A2'
+// expect-error: 'Make' is already implemented for 'std::string'
+// expect-error: 'Into<Int>' is already implemented for 'D'
+Make: @trait type = { make: () -> Self; }
+Vec: @struct <T> type = { x: T = 0; }
+AI: type == Vec<int>;
+A2: type == AI;
+S: type == std::string;
+V1: @impl<Make, AI> type = { make: () -> AI = AI(4); }
+V2: @impl<Make, Vec<int>> type = { make: () -> AI = AI(4); }
+V3: @impl<Make, A2> type = { make: () -> AI = AI(4); }
+V4: @impl<Make, S> type = { make: () -> S = ""; }
+V5: @impl<Make, std::string> type = { make: () -> S = ""; }
+Into: @trait <T> type = { into: (this) -> T; }
+Int: type == int;
+D: @impl<Into<int>> @impl<Into<Int>> type = { into: (this) -> int = 1; }
+main: () = { }

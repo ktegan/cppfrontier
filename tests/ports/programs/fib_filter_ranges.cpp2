@@ -1,0 +1,88 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an unbounded range with a std::default_sentinel_t end
+// piped into std::views::take, and a filter adaptor class template whose
+// nested iterator models std::forward_iterator, piped into
+// std::views::transform.
+#include <iostream>
+#include <iterator>
+#include <ranges>
+#include <vector>
+#include <string>
+
+// A generator-like range of Fibonacci numbers usable with std::views.
+fib_range: @copyable type = {
+    operator=: (out this) = { }
+    public iterator: type = {
+        public difference_type: type == std::ptrdiff_t;
+        public value_type: type == i64;
+        a: i64 = 0;
+        b: i64 = 1;
+        operator=: (out this) = { }
+        operator=: (out this, that) = { a = that.a; b = that.b; }
+        operator*: (this) -> i64 = a;
+        operator++: (inout this) -> forward iterator = {
+            c := a + b;
+            a = b;
+            b = c;
+            return this;
+        }
+        operator==: (this, _: std::default_sentinel_t) -> bool = false;
+    }
+    begin: (this) -> iterator = ();
+    end: (this) -> std::default_sentinel_t = std::default_sentinel;
+}
+
+// A filter adaptor written in Cpp2 over any forward range.
+filtered: <R, P> type = {
+    base: R;
+    pred: P;
+    operator=: (out this, r: R, p: P) = { base = r; pred = p; }
+
+    iterator: type = {
+        public iterator_category: type == std::forward_iterator_tag;
+        public difference_type: type == std::ptrdiff_t;
+        public value_type: type == std::ranges::range_value_t<R>;
+        cur: std::ranges::iterator_t<const R> = ();
+        last: std::ranges::sentinel_t<const R> = ();
+        p: P = ();
+        operator=: (out this) = { }
+        operator=: (out this, c: std::ranges::iterator_t<const R>, l: std::ranges::sentinel_t<const R>, pp: P) = {
+            cur = c;
+            last = l;
+            p = pp;
+            skip();
+        }
+        operator=: (out this, that) = { cur = that.cur; last = that.last; p = that.p; }
+        skip: (inout this) = {
+            while cur != last && !p(cur*) { cur++; }
+        }
+        operator*: (this) -> value_type = cur*;
+        operator++: (inout this) -> forward iterator = {
+            cur++;
+            skip();
+            return this;
+        }
+        operator==: (this, that) -> bool = cur == that.cur;
+    }
+
+    begin: (this) -> iterator = (std::ranges::begin(base), std::ranges::end(base), pred);
+    end: (this) -> iterator = (std::ranges::end(base), std::ranges::end(base), pred);
+}
+
+main: () = {
+    std::cout << "fib:";
+    for fib_range() | std::views::take(12) do (x) { std::cout << " " << x; }
+    std::cout << "\n";
+    static_assert(std::input_iterator<fib_range::iterator>);
+
+    words: std::vector<std::string> = ("apple", "kiwi", "banana", "fig", "cherry");
+    long_words: filtered<std::vector<std::string>, std::function<(in a: std::string) -> bool>> = (words, :(s: std::string) -> bool = s.size() > 4u);
+    static_assert(std::forward_iterator<decltype(long_words.begin())>);
+    std::cout << "long:";
+    for long_words do (w) { std::cout << " " << w; }
+    std::cout << "\n";
+    upper := long_words | std::views::transform(:(s: std::string) -> std::size_t = s.size());
+    std::cout << "sizes:";
+    for upper do (n) { std::cout << " " << n; }
+    std::cout << "\ncount: " << std::ranges::distance(long_words) << "\n";
+}

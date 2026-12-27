@@ -1,0 +1,8 @@
+// cppfrontier: prints 6. A Cpp1 line that names a later Cpp2 type follows its
+//   definition.
+// upstream: emits it where `rect` is only declared.
+// upstream-cpp1-error: invalid use of incomplete type
+#include <iostream>
+int area(const rect& r) { return r.w * r.h; }
+rect: @struct type = { w: int; h: int; }
+main: () = { r: rect = (2, 3); std::cout << area(r) << "\n"; }

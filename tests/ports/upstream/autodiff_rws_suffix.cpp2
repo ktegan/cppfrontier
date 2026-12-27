@@ -1,0 +1,16 @@
+// cppfrontier: prints 9 6. `rws_suffix=` sets the suffix of the reverse mode.
+// upstream: sets the forward one, so the function is still `f_b`.
+// upstream-cpp1-error: f_rev
+#include <iostream>
+ns: namespace = {
+ad: @autodiff<"reverse", "rws_suffix=_rev"> type = {
+    f: (x: double) -> (r: double) = { r = x * x; }
+}
+}
+main: () = {
+    x_rev: double = 0.0;
+    r_rev: double = 1.0;
+    r := ns::ad::f_rev(3.0, x_rev, r_rev);
+    _ = r_rev;
+    std::cout << r << " " << x_rev << "\n";
+}

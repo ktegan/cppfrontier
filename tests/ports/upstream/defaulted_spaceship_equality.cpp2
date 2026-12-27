@@ -1,0 +1,17 @@
+// cppfrontier: prints 1. A memberwise `operator<=>` gives a memberwise `operator==`,
+//   also beside an `operator==` from another type.
+// upstream: leaves it to Cpp1, which declares none when any `operator==` is written.
+// upstream-cpp1-error: no match for
+#include <compare>
+#include <iostream>
+S: type = {
+    x: int = 0;
+    operator=: (out this, n: int) = { x = n; }
+    operator<=>: (this, that) -> std::strong_ordering;
+    operator==: (this, n: int) -> bool = x == n;
+}
+main: () = {
+    a: S = (1);
+    b: S = (1);
+    std::cout << (a == b) << "\n";
+}

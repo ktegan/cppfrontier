@@ -1,0 +1,6 @@
+// cppfrontier: prints a. A character literal may name an ASCII character.
+// upstream: does not read the escape.
+// upstream-error: is missing its closing '
+#include <iostream>
+
+main: () = { std::cout << '\N{LATIN SMALL LETTER A}' << "\n"; }

@@ -1,0 +1,16 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a line begins a Cpp2
+// declaration when its name is followed by `:`, with spaces, tabs or block
+// comments between them, and between `operator` and its symbol, as within a
+// Cpp2 declaration. Upstream reads `g /* c */ :` as Cpp1.
+#include <iostream>
+X: type = { public v: int = 3; }
+operator == : (a: X, b: X) -> bool = a.v == b.v;
+operator /* sum */ + : (a: X, b: X) -> int = a.v + b.v;
+int cpp1() { return 4; }
+/* lead */ f: () -> int = 1;
+g /* mid */ : () -> int = 2;
+h	:	() -> int = 5;
+main: () = {
+    x: X = ();
+    std::cout << (x == x) << (x + x) << f() << g() << cpp1() << h() << "\n";
+}

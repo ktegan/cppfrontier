@@ -1,0 +1,54 @@
+// Source: LANGUAGE.md "Dependent names": in a template, a qualified name whose
+// first component is a template parameter is a dependent type. The members a
+// metafunction generates name the template's dependent types as the source
+// members do: @union's accessors, setters and storage for alternatives
+// `C::vt`, `*C::it` and `std::map<int, type C::it>`, also in a type nested in
+// a template, @hashable's `std::hash<C::it>`, and the memberwise constructor
+// of a @struct with a base initializer, and the underlying type of an @enum
+// and a @flag_enum, `@enum<C::ut>`.
+tr: @struct <T> type = { vt: type == std::vector<T>; it: type == T; ut: type == u8; }
+
+u: @union <C> type = {
+    vec: C::vt;
+    one: C::it;
+    tbl: std::map<int, type C::it>;
+}
+
+outer: <C> type = {
+    v: @union type = {
+        ptr: *C::it;
+        list: C::vt;
+    }
+    b: @struct type = { k: int = 1; }
+    s: @struct type = {
+        this: b = (5);
+        m: C::vt;
+        n: C::it;
+    }
+    h: @hashable @value type = {
+        public a: C::it = ();
+    }
+    e: @enum<C::ut> type = { a; b; c; }
+    f: @flag_enum<C::ut> type = { x; y; }
+}
+
+main: () = {
+    x: u<tr<int>> = ();
+    x.set_one(5);
+    std::cout << x.is_one() << x.one() << "\n";
+    x.set_vec(:std::vector<int> = (1, 2));
+    std::cout << x.vec().ssize() << "\n";
+    x.set_tbl(:std::map<int, int> = ((1, 2)));
+    std::cout << x.tbl().size() << "\n";
+    i := 4;
+    y: outer<tr<int>>::v = ();
+    y.set_ptr(i&);
+    std::cout << y.ptr()* << "\n";
+    s: outer<tr<int>>::s = (:std::vector<int> = (1, 2), 3);
+    std::cout << s.m.ssize() << s.n << s.k << "\n";
+    h: outer<tr<int>>::h = ();
+    std::cout << (h.hash() == outer<tr<int>>::h().hash()) << "\n";
+    e := outer<tr<int>>::e::b;
+    f := outer<tr<int>>::f::x | outer<tr<int>>::f::y;
+    std::cout << e.to_string() << " " << f.to_string() << " " << int(e.get_raw_value()) << "\n";
+}

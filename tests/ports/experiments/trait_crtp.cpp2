@@ -1,0 +1,36 @@
+// Experiment trait: traits with CRTP bases. A base template implements the
+// trait for the classes derived from it, or uses the functions that the trait
+// provides to the derived class.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+Shape: @trait type = {
+    area: (this) -> int;
+    name: (this) -> std::string = "shape";
+    describe: (this) -> std::string = name() + " " + std::to_string(area());
+}
+// A CRTP base implements the trait for each class derived from it.
+Sided: @impl<Shape> <Derived> type = {
+    self: (this) -> forward Derived = unchecked_cast<*const Derived>(this&)*;
+    area: (this) -> int = self().side() * self().side();
+}
+Square: type = {
+    this: Sided<Square> = ();
+    side: (this) -> int = 3;
+}
+// A class implementing the trait, whose CRTP base uses the trait's functions.
+Report: <Derived> type = {
+    report: (this) -> std::string = "[" + unchecked_cast<*const Derived>(this&)*.describe() + "]";
+}
+Rect: @impl<Shape> type = {
+    this: Report<Rect> = ();
+    area: (this) -> int = 12;
+    name: (this) -> std::string = "rect";
+}
+show: <T: Shape> (x: T) = { std::cout << x.describe() << "\n"; }
+main: () = {
+    s: Square = ();
+    r: Rect = ();
+    show(s); show(r);
+    std::cout << r.report() << " " << s.name() << "\n";
+}

@@ -1,0 +1,43 @@
+1 + 2 * 3
+  ast:    (1 + (2 * 3))
+  type:   int
+  folded: 7
+let x = 4 in x * x + 1
+  ast:    let x = 4 in ((x * x) + 1)
+  type:   int
+  folded: let x = 4 in ((x * x) + 1)
+let x = 4 in let y = x < 5 in if y then x else 0
+  ast:    let x = 4 in let y = (x < 5) in if y then x else 0
+  type:   int
+  folded: let x = 4 in let y = (x < 5) in if y then x else 0
+if 1 < 2 then 10 + 0 else 20
+  ast:    if (1 < 2) then (10 + 0) else 20
+  type:   int
+  folded: if (1 < 2) then 10 else 20
+let b = true in b + 1
+  ast:    let b = true in (b + 1)
+  type error at 18: '+' needs int operands, got bool and int
+  type:   <error>
+  folded: let b = true in (b + 1)
+if 3 then true else 4
+  ast:    if 3 then true else 4
+  type error at 0: condition is int
+  type error at 0: branches differ: bool and int
+  type:   <error>
+  folded: if 3 then true else 4
+zed * 2
+  ast:    (zed * 2)
+  type error at 0: unknown name 'zed'
+  type:   <error>
+  folded: (zed * 2)
+let a = 2 in (a == true)
+  ast:    let a = 2 in (a = true)
+  type error at 16: comparing int with bool
+  type:   <error>
+  folded: let a = 2 in (a = true)
+(1 + 2
+  parse error at 6: expected ')'
+let = 3 in 4
+  ast:    let  = 3 in 4
+  type:   int
+  folded: let  = 3 in 4

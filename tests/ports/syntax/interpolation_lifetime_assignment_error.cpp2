@@ -1,0 +1,23 @@
+// Source: LANGUAGE.md "String interpolation": a view initialized or assigned
+// from an interpolation outlives its temporary std::string, also through the
+// first assignment of a deferred local, an `out` parameter, a named return or
+// a member, which initializes it.
+// expect-error: (13,10): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive - use std::string
+// expect-error: (14,50): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (18,9): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (19,52): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+// expect-error: (22,44): error: a string interpolation '(...)$' makes a temporary std::string, which this view or pointer would outlive
+main: () = {
+    x := 1;
+    sv: std::string_view;
+    sv = "a(x)$";
+    f := :() = { w: std::string_view = "w"; w = ("(x$)$"); };
+    s: std::string = "a"; s = "(x)$";
+}
+named: () -> (r: std::string_view) = { r =
+        "(1)$"; }
+written: (out w: std::string_view, x: int) = { w = "(x)$"; }
+holder: type = {
+    v: std::string_view = "a";
+    set: (inout this, x: int) = { this.v = "(x)$"; v = "b"; }
+}

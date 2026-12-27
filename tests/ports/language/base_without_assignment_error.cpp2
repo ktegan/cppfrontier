@@ -1,0 +1,50 @@
+// Source: types.md "operator= is generalized": a metafunction that generates
+// the assignments, as @value or @copyable, cannot assign a base that has
+// none, as a @copy_constructible type, a @struct with a const member or a
+// base of such a type, or a type that writes its copy and move constructors
+// and a converting constructor, and a written assignment that assigns such a
+// base is reported once, as is a @union, whose assignments set its base.
+// expect-error: (17,5): error: the base 'Base' has no assignment, so the 'operator=: (inout this, that)' that @value generates cannot assign it - @copy_constructible generates the copy and move constructors without the assignments
+// expect-error: (21,5): error: the base 'Fixed' has no assignment, so the 'operator=: (inout this, that)' that @copyable generates cannot assign it - @copy_constructible generates the copy and move constructors without the assignments
+// expect-error: (44,25): error: the base 'Mid' has no assignment, so the 'operator=: (inout this, that)' that @value generates cannot assign it
+// expect-error: (28,5): error: the base 'Fixed' has no assignment, so the 'operator=: (inout this, that)' cannot assign it - leave it as it is with 'Fixed = _;'
+// expect-error: (40,5): error: the base 'Converting' has no assignment, so the 'operator=: (inout this, that)' cannot assign it - leave it as it is with 'Converting = _;'
+// expect-error: (46,5): error: the base 'Base' has no assignment, so the 'operator=: (inout this, that)' that @union generates cannot assign it
+Base: @copy_constructible type = { public k: int = 7; operator=: (out this) = { } }
+Fixed: @struct type = { k: const int = 1; }
+Plain: @struct type = { k: int = 1; }
+Val: @value type = {
+    this: Base = ();
+    public n: int = 1;
+}
+Copy: @copyable type = {
+    this: Fixed = ();
+    operator=: (out this) = { }
+}
+Written: type = {
+    this: Fixed = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    operator=: (inout this, that) = { }
+}
+Converting: type = {
+    operator=: (out this) = { }
+    operator=: (out this, x: int) = { }
+    operator=: (out this, that) = { }
+    operator=: (out this, move that) = { }
+}
+WrittenConverting: type = {
+    this: Converting = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    operator=: (inout this, that) = { }
+}
+Fine: @value type = { this: Plain = (); }
+Mid: @struct type = { this: Fixed = (); }
+ValMid: @value type = { this: Mid = (); }
+Alternatives: @union type = {
+    this: Base = ();
+    i: int;
+    s: std::string;
+}
+main: () = { }

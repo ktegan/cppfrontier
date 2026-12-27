@@ -1,0 +1,183 @@
+// Source: written for cppfrontier as a larger program that leans on the
+// standard library. Exercises: a generic LRU cache over std::list and
+// std::unordered_map with a Cpp2 key type hashed by a Cpp2 functor, a
+// std::formatter for a Cpp2 class template and for a Cpp2 type,
+// std::function loaders including a recursive one, std::reference_wrapper
+// results, and member-pointer projections for std::ranges::stable_sort and
+// max_element.
+
+#include <algorithm>
+#include <format>
+#include <functional>
+#include <iostream>
+#include <list>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// A tile coordinate and its hash functor, both written in Cpp2.
+tile: @value type = {
+    public zoom: int = 0;
+    public x: int = 0;
+    public y: int = 0;
+    operator=: (out this, z: int, xx: int, yy: int) = { zoom = z; x = xx; y = yy; }
+}
+
+tile_hash: @struct type = {
+    operator(): (this, t: tile) -> std::size_t = {
+        h: std::size_t = 1469598103934665603u;
+        for (t.zoom, t.x, t.y) do (part) {
+            h ^= std::hash<int>()(part);
+            h *= 1099511628211u;
+        }
+        return h;
+    }
+}
+
+// Hit and miss counters, formatted by a std::formatter below.
+counter: @value <Tag> type = {
+    public hits: int = 0;
+    public misses: int = 0;
+    ratio: (this) -> double = {
+        if hits + misses == 0 { return 0.0; }
+        return hits * 1.0 / (hits + misses);
+    }
+}
+
+lru: <K, V, H> type = {
+    public stats: counter<K> = ();
+    capacity: std::size_t;
+    order: std::list<K> = ();
+    slots: std::unordered_map<K, std::pair<V, type std::list<K>::iterator>, H> = ();
+    evicted: std::vector<K> = ();
+
+    operator=: (out this, cap: std::size_t) = { capacity = cap; }
+
+    touch: (inout this, it: type std::list<K>::iterator) = {
+        order.splice(order.begin(), order, it);
+    }
+
+    get: (inout this, k: K) -> std::optional<std::reference_wrapper<V>> = {
+        found := slots.find(k);
+        if found == slots.end() {
+            stats.misses++;
+            return std::nullopt;
+        }
+        stats.hits++;
+        touch(found*.second.second);
+        return std::ref(found*.second.first);
+    }
+
+    put: (inout this, k: K, v: V) = {
+        found := slots.find(k);
+        if found != slots.end() {
+            found*.second.first = v;
+            touch(found*.second.second);
+            return;
+        }
+        if slots.size() == capacity {
+            victim := order.back();
+            evicted.push_back(victim);
+            _ = slots.erase(victim);
+            order.pop_back();
+        }
+        order.push_front(k);
+        _ = slots.emplace(k, std::pair(v, order.begin()));
+    }
+
+    get_or_load: (inout this, k: K, load: std::function<(k: K) -> V>) -> forward V = {
+        if get(k) is (std::nullopt) {
+            put(k, load(k));
+        }
+        return slots.at(k).first;
+    }
+
+    keys: (this) -> std::vector<K> = (order.begin(), order.end());
+    evictions: (this) -> forward const std::vector<K> = evicted;
+    size: (this) -> std::size_t = slots.size();
+}
+
+template <typename Tag>
+struct std::formatter<counter<Tag>> {
+    constexpr auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
+    auto format(counter<Tag> const& c, std::format_context& ctx) const {
+        return std::format_to(ctx.out(), "{} hits / {} misses ({:.0f}%)", c.hits, c.misses, c.ratio() * 100);
+    }
+};
+
+template <>
+struct std::formatter<tile> {
+    constexpr auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
+    auto format(tile const& t, std::format_context& ctx) const {
+        return std::format_to(ctx.out(), "{}/{}/{}", t.zoom, t.x, t.y);
+    }
+};
+
+render: (t: tile) -> std::string = {
+    return std::format("img[{}:{}]", t.zoom, (t.x * 31 + t.y * 17) % 100);
+}
+
+score: @struct type = { name: std::string = (); points: int = 0; rank: int = 0; }
+
+main: () -> int = {
+    cache: lru<tile, std::string, tile_hash> = (3uz);
+    loads := 0;
+    loader: std::function<(t: tile) -> std::string> = :(t: tile) -> std::string = {
+        loads&$*++;
+        return render(t);
+    };
+    requests: std::vector<tile> = (
+        tile(1, 0, 0), tile(1, 0, 1), tile(1, 0, 0), tile(2, 3, 4),
+        tile(1, 1, 1), tile(1, 0, 1), tile(1, 0, 0), tile(2, 3, 4), tile(2, 3, 4)
+    );
+    for requests do (t) {
+        img := cache.get_or_load(t, loader);
+        std::cout << std::format("{} -> {}\n", t, img);
+    }
+    std::cout << std::format("loads={} size={}\n", loads, cache.size());
+    std::cout << std::format("{}\n", cache.stats);
+    std::cout << "recent:";
+    for cache.keys() do (k) { std::cout << std::format(" {}", k); }
+    std::cout << "\nevicted:";
+    for cache.evictions() do (k) { std::cout << std::format(" {}", k); }
+    std::cout << "\n";
+
+    // Change a cached value through the reference wrapper.
+    if cache.get(tile(2, 3, 4)) is (std::nullopt) { std::cout << "missing\n"; }
+    else {
+        ref := cache.get(tile(2, 3, 4)).value();
+        ref.get() += "*";
+        std::cout << "edited: " << cache.get(tile(2, 3, 4)).value().get() << "\n";
+    }
+    _ = cache;
+
+    // Integers keyed by strings with the standard hash.
+    fib_cache: lru<int, long, std::hash<int>> = (100uz);
+    fib: std::function<long(int)> = ();
+    fib = :(n: int) -> long = {
+        if n < 2 { return n; }
+        c := fib_cache&$;
+        f := fib&$;
+        if c*.get(n) is (std::nullopt) {
+            c*.put(n, (f*)(n - 1) + (f*)(n - 2));
+        }
+        return c*.get(n).value().get();
+    };
+    std::cout << "fib(80) = " << fib(80) << "\n";
+    std::cout << std::format("fib cache: {}\n", fib_cache.stats);
+
+    // Member-pointer projections.
+    scores: std::vector<score> = (score("ann", 30, 0), score("bob", 45, 0), score("cy", 30, 0), score("di", 12, 0));
+    std::ranges::stable_sort(scores, std::greater(), score::points&);
+    rank := 0;
+    prev := -1;
+    for std::views::iota(0uz, scores.size()) do (i) {
+        if scores[i].points != prev { rank = unchecked_narrow<int>(i + 1); prev = scores[i].points; }
+        scores[i].rank = rank;
+    }
+    for scores do (s) { std::cout << std::format("{} {} {}\n", s.rank, s.name, s.points); }
+    best := std::ranges::max_element(scores, std::less(), score::name&);
+    std::cout << "last by name: " << best*.name << "\n";
+    return 0;
+}

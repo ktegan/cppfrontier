@@ -1,0 +1,13 @@
+// cppfrontier: defines `h` after `leaf` and `err`, which a `std::expected` member
+//   holds whole, also when they name `h` through a pointer.
+// upstream: defines the types in source order.
+// Source: hello-world.md "Order-independent by default".
+// upstream-cpp1-error: incomplete type
+h: type = {
+    public v: std::expected<leaf, err> = ();
+    public operator=: (out this) = { }
+    public k: int == leaf::n;
+}
+leaf: @struct type = { x: int = 6; n: int == 2; back: std::shared_ptr<h> = (); }
+err: @struct type = { code: int = 1; back: std::weak_ptr<h> = (); }
+main: () = { a: h = (); std::cout << a.v.value().x << h::k << "\n"; }

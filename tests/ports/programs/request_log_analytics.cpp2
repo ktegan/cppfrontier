@@ -1,0 +1,222 @@
+// Source: written for cppfrontier as a larger program that leans on the
+// standard library. Exercises: request log analytics: an @enum level, a
+// @value entry of std::chrono durations, std::views::split, filter,
+// transform, reverse, take and join pipelines over a vector of entries,
+// std::ranges::sort with a projection, std::ranges::find and copy into a
+// back_inserter, std::accumulate over a view's iterators, percentiles and
+// hourly buckets by std::chrono::floor, and std::format.
+
+#include <algorithm>
+#include <chrono>
+#include <format>
+#include <iostream>
+#include <map>
+#include <numeric>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <vector>
+
+level: @enum type = { debug; info; warn; error; }
+
+level_name: (l: level) -> std::string_view = {
+    if l == level::debug { return "DEBUG"; }
+    if l == level::info  { return "INFO"; }
+    if l == level::warn  { return "WARN"; }
+    return "ERROR";
+}
+
+parse_level: (s: std::string_view) -> std::optional<level> = {
+    if s == "D" { return level::debug; }
+    if s == "I" { return level::info; }
+    if s == "W" { return level::warn; }
+    if s == "E" { return level::error; }
+    return std::nullopt;
+}
+
+entry: @value type = {
+    public at: std::chrono::milliseconds = ();
+    public lvl: level = level::info;
+    public service: std::string = ();
+    public latency: std::chrono::microseconds = ();
+    public message: std::string = ();
+}
+
+split_fields: (line: std::string_view, sep: char) -> std::vector<std::string_view> = {
+    out: std::vector<std::string_view> = ();
+    for line | std::views::split(sep) do (part) {
+        _ = out.emplace_back(part.begin(), part.end());
+    }
+    return out;
+}
+
+to_int: (s: std::string_view) -> std::optional<i64> = {
+    if s.empty() { return std::nullopt; }
+    v: i64 = 0;
+    for s do (c) {
+        if c < '0' || c > '9' { return std::nullopt; }
+        v = v * 10 + (c - '0');
+    }
+    return v;
+}
+
+// line format: <ms>|<level>|<service>|<latency us>|<message>
+parse_entry: (line: std::string_view) -> std::optional<entry> = {
+    f := split_fields(line, '|');
+    if f.ssize() != 5 { return std::nullopt; }
+    ms := to_int(f[0]);
+    lv := parse_level(f[1]);
+    us := to_int(f[3]);
+    if !ms || !lv || !us { return std::nullopt; }
+    e: entry = ();
+    e.at = std::chrono::milliseconds(ms*);
+    e.lvl = lv*;
+    e.service = f[2];
+    e.latency = std::chrono::microseconds(us*);
+    e.message = f[4];
+    return e;
+}
+
+format_clock: (t: std::chrono::milliseconds) -> std::string = {
+    h := std::chrono::duration_cast<std::chrono::hours>(t);
+    m := std::chrono::duration_cast<std::chrono::minutes>(t - h);
+    s := std::chrono::duration_cast<std::chrono::seconds>(t - h - m);
+    rest := t - h - m - s;
+    return std::format("{:02}:{:02}:{:02}.{:03}", h.count(), m.count(), s.count(), rest.count());
+}
+
+stats: @struct type = {
+    count: int = 0;
+    total: std::chrono::microseconds = ();
+    worst: std::chrono::microseconds = ();
+    errors: int = 0;
+}
+
+percentile: (sorted: std::vector<std::chrono::microseconds>, p: int) -> std::chrono::microseconds
+    pre(!sorted.empty())
+    pre(0 <= p && p <= 100)
+= {
+    idx := (sorted.ssize() - 1) * p / 100;
+    return sorted[idx];
+}
+
+main: () -> int = {
+    raw: std::vector<std::string> = (
+        "1000|I|auth|1200|login ok",
+        "1500|D|auth|80|token cache hit",
+        "2100|W|db|45000|slow query",
+        "bad line",
+        "3600000|I|api|3100|GET /items",
+        "3600250|E|db|120000|deadlock detected",
+        "3601000|I|api|2700|GET /items/7",
+        "3602500|I|auth|1500|login ok",
+        "3700000|X|api|10|unknown level",
+        "7200001|W|api|9100|retrying upstream",
+        "7200500|E|api|31000|upstream timeout",
+        "7260000|I|db|900|vacuum done"
+    );
+
+    entries: std::vector<entry> = ();
+    rejected := 0;
+    for raw do (line) {
+        pe := parse_entry(line);
+        if pe {
+            entries.push_back(pe*);
+        }
+        else {
+            rejected++;
+        }
+    }
+    std::cout << std::format("parsed {} entries, rejected {}\n", entries.size(), rejected);
+
+    // Errors and warnings, newest first, with clock times.
+    std::cout << "-- problems, newest first --\n";
+    problems := entries
+        | std::views::filter(:(e: entry) = e.lvl == level::warn || e.lvl == level::error)
+        | std::views::reverse;
+    for problems do (e) {
+        std::cout << std::format("{} {:5} {:4} {}\n", format_clock(e.at), level_name(e.lvl), e.service, e.message);
+    }
+
+    // Per-service statistics in a sorted map.
+    by_service: std::map<std::string, stats> = ();
+    for entries do (e) {
+        s := by_service[e.service]&;
+        s*.count++;
+        s*.total += e.latency;
+        s*.worst = std::max(s*.worst, e.latency);
+        if e.lvl == level::error { s*.errors++; }
+    }
+    std::cout << "-- services --\n";
+    for by_service do (kv) {
+        (copy name := kv.first, st := kv.second) {
+            avg := st.total / st.count;
+            std::cout << std::format("{:5} n={} avg={}us worst={}ms errors={}\n",
+                name, st.count, avg.count(),
+                std::chrono::duration_cast<std::chrono::milliseconds>(st.worst).count(),
+                st.errors);
+        }
+    }
+
+    // Latency percentiles via ranges::sort over a projected copy.
+    lat: std::vector<std::chrono::microseconds> = ();
+    std::ranges::copy(entries | std::views::transform(:(e: entry) = e.latency), std::back_inserter(lat));
+    std::ranges::sort(lat);
+    for (50, 90, 99) do (p) {
+        std::cout << std::format("p{} = {}us\n", p, percentile(lat, p).count());
+    }
+
+    // Hourly buckets with chrono arithmetic.
+    std::cout << "-- hourly --\n";
+    buckets: std::map<i64, int> = ();
+    for entries do (e) {
+        buckets[std::chrono::floor<std::chrono::hours>(e.at).count()]++;
+    }
+    for buckets do (kv) {
+        std::cout << std::format("hour {}: {} {}\n", kv.first, kv.second, std::string(kv.second as std::size_t, '#'));
+    }
+
+    // Slowest three, by projection.
+    sorted := entries;
+    std::ranges::sort(sorted, std::greater(), :(e: entry) = e.latency);
+    std::cout << "-- slowest --\n";
+    for sorted | std::views::take(3) do (e) {
+        std::cout << std::format("{} {} {}us\n", e.service, e.message, e.latency.count());
+    }
+
+    // Gaps between consecutive entries over one second.
+    std::cout << "-- gaps over 1s --\n";
+    for std::views::iota(1, entries.ssize()) do (i) {
+        gap := entries[i].at - entries[i - 1].at;
+        if gap > std::chrono::seconds(1) {
+            std::cout << std::format("{} -> {}: {}s\n",
+                format_clock(entries[i - 1].at), format_clock(entries[i].at),
+                std::chrono::duration_cast<std::chrono::seconds>(gap).count());
+        }
+    }
+
+    // Total latency of info entries with a fold.
+    infos := entries | std::views::filter(:(e: entry) = e.lvl == level::info)
+                     | std::views::transform(:(e: entry) = e.latency);
+    total := std::accumulate(infos.begin(), infos.end(), std::chrono::microseconds(0));
+    std::cout << std::format("info latency total {}us\n", total.count());
+
+    // Distinct services in first-seen order.
+    seen: std::vector<std::string> = ();
+    for entries do (e) {
+        if std::ranges::find(seen, e.service) == seen.end() { seen.push_back(e.service); }
+    }
+    std::cout << "services:";
+    for seen do (s) { std::cout << " " << s; }
+    std::cout << "\n";
+
+    // Words of all info messages, lowercased, via join.
+    words := entries
+        | std::views::filter(:(e: entry) = e.lvl == level::info)
+        | std::views::transform(:(e: entry) -> std::string_view = e.message)
+        | std::views::join
+        | std::views::transform(:(c: char) -> char = { if c == ' ' { return '_'; } return c; });
+    std::cout << (words | std::ranges::to<std::string>()) << "\n";
+    return 0;
+}

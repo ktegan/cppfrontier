@@ -1,0 +1,12 @@
+*.md (4 tokens): README.md
+**.md (4 tokens): README.md docs/a.md docs/guide/b.md
+src/*.cpp (9 tokens): src/main.cpp
+src/** (5 tokens): src/main.cpp src/util/strings.cpp src/util/strings.h
+**/*.h (5 tokens): src/util/strings.h include/app.h
+test_?.txt (10 tokens): test_1.txt
+test_[0-9]*.txt (11 tokens): test_1.txt test_22.txt
+[!st]* (2 tokens): README.md *star* data[1].csv
+\*star\* (6 tokens): *star*
+data[[]1].csv (11 tokens): data[1].csv
+[abc (4 tokens):
+'a' ? [1 ranges!] ** 

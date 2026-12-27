@@ -1,0 +1,5 @@
+// expect-error: 4:5 [argument-count]
+area: (w: int, h: int) -> int = w * h;
+main: () = {
+    area(1, 2, 3);
+}

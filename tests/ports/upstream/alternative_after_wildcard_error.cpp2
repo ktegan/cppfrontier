@@ -1,0 +1,11 @@
+// cppfrontier: rejects an alternative after `is _`, which is never chosen.
+// upstream: emits Cpp1 that does not compile.
+// expect-error: this alternative follows 'is _', which matches anything
+// upstream-cpp1-error: without a previous
+#include <iostream>
+
+f: (x: int) -> int = { return inspect x -> int { is _ = 1; is int = 2; }; }
+
+main: () = {
+    std::cout << f(5) << "\n";
+}

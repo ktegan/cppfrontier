@@ -1,0 +1,24 @@
+// Experiment trait: an implementation for each `std::vector<T>` of a `T` that
+// implements the trait, which holds for a vector of vectors.
+// flags: -experiment=trait
+Show: @trait type = { show: (this) -> std::string; }
+Print: @trait type = { print: (this); twice: (this) = { print(); print(); } }
+Print_shown: @impl<Print, T> <T: Show> type = { print: (x: T) = { std::cout << x.show() << "\n"; } }
+Show_int: @impl<Show, int> type = { show: (x: int) -> std::string = "(x)$"; }
+Show_vector: @impl<Show, std::vector<T>> <T: Show> type = {
+    show: (v: std::vector<T>) -> std::string = {
+        r: std::string = "[";
+        for v do (e) { r += e.show() + ";"; }
+        return r + "]";
+    }
+}
+P: @struct @impl<Show> type = { x: int = 1; show: (this) -> std::string = "P(x)$"; }
+report: <T: Print> (x: T) = x.print();
+main: () = {
+    3.print();
+    v: std::vector<std::vector<int>> = ();
+    v.push_back(:std::vector<int> = (1, 2));
+    v.twice();
+    report(v);
+    report(P(4));
+}

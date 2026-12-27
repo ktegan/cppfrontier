@@ -1,0 +1,21 @@
+// Source: LANGUAGE.md "Using and namespace aliases": a using-declaration of
+// a function that is declared in source order waits until that function is
+// declared, also when the function moves ahead inside a later sibling
+// namespace, whose text is emitted after the using-declaration would be.
+outer: namespace = {
+    W: namespace = {
+        using mid::V::mk;
+        twice: () -> int = 2 * mk().v;
+    }
+    mid: namespace = {
+        U: namespace = {
+            using V::mk;
+            use: (x: V::S = mk()) -> int = x.v;
+        }
+        V: namespace = {
+            mk: () -> S = ();
+            S: @struct type = { v: int = 8; }
+        }
+    }
+}
+main: () = { std::cout << outer::mid::U::use() << " " << outer::W::twice() << "\n"; }

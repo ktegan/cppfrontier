@@ -1,0 +1,2 @@
+#include "a.h2"
+eval: (e: expr) -> int = e.n;

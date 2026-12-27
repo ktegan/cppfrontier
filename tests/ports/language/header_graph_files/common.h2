@@ -1,0 +1,10 @@
+// Included by both `a.h2` and `b.h2`, a diamond.
+g: namespace = {
+    counter: @value type = {
+        public n: int = 0;
+        operator=: (out this, start: int) = { n = start; }
+        get: (this) -> int = n;
+    }
+    bump: (inout c: counter) = { c.n++; }
+    span: (c: counter) -> (lo: int, hi: int) = { lo = c.n; hi = c.n + 10; }
+}

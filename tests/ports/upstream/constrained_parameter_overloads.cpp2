@@ -1,0 +1,10 @@
+// cppfrontier: prints `signed`. A constrained parameter is `std::integral auto
+//   const&`, so subsumption orders the overloads.
+// upstream: emits `auto const&` with a `requires` clause on `CPP2_TYPEOF(x)`, which
+//   does not order the overloads.
+// upstream-cpp1-error: is ambiguous
+#include <concepts>
+#include <iostream>
+f: (x: _ is std::integral) = { std::cout << "integral\n"; }
+f: (x: _ is std::signed_integral) = { std::cout << "signed\n"; }
+main: () = { f(1); }

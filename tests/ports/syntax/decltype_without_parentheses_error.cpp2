@@ -1,0 +1,11 @@
+// Source: Cpp1 `decltype` takes one parenthesized expression; a `decltype`
+// followed by anything else, `::` included, is reported where it is written.
+// expect-error: (7,18): error: 'decltype' must be followed by a single parenthesized expression
+// expect-error: (8,8): error: 'decltype' must be followed by a single parenthesized expression
+// expect-error: (9,8): error: 'decltype' must be followed by a single parenthesized expression
+main: () = {
+    a: std::pair<decltype::string, int> = ();
+    b: decltype::string = "";
+    c: decltype x = 1;
+    d: decltype(a) = a;
+}

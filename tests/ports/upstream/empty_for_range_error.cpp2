@@ -1,0 +1,7 @@
+// cppfrontier: rejects an empty list as the range of a `for`.
+// upstream: emits `{ }` as the range, which does not compile.
+// expect-error: an empty list '()' has no type here
+// upstream-cpp1-error: unable to deduce
+main: () = {
+    for () do (x) { _ = x; }
+}

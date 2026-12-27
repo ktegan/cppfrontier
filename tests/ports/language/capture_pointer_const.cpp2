@@ -1,0 +1,41 @@
+// docs/LANGUAGE.md "Functions and parameters": a capture of a pointer, `x&$` or `p$`, is
+// a read-only copy of the pointer, and `x&$*` changes the object it points to, as does
+// a dereference of a captured smart pointer, of a pointer reached from a
+// capture, `h$.p*`, or of one of unknown type, `raw$*` for
+// `raw := owner.get()`, `ptrs$[0]*` or `(held$*)*` for a `std::optional<*int>`.
+each: (f: _, v: std::vector<int>) = { for v do (x) f(x); }
+Holder: @struct type = { p: *int; }
+Pool: type = {
+    items: std::vector<int> = (1, 2, 3);
+    operator=: (out this) = { }
+    each: (this, f: _) = { for items do (x) f(x); }
+}
+main: () = {
+    total := 0;
+    each(:(v) = total&$* += v;, :std::vector<int> = (1, 2, 3));
+    acc: std::atomic<int> = 0;
+    pool: Pool = ();
+    pool.each(:(r: int) = acc&$*.fetch_add(r););
+    out: std::vector<std::string> = ();
+    p: *std::vector<std::string> = out&;
+    pool.each(:(r: int) = p$*.push_back(std::to_string(r)););
+    q := out&;
+    pool.each(:(r: int) = q$*.push_back(std::to_string(r * 2)););
+    pool.each(:(r: int) = (q$)*.push_back(std::to_string(r * 3)););
+    sp := shared.new<int>(0);
+    pool.each(:(r: int) = sp$* += r;);
+    owner: std::unique_ptr<int> = new<int>(0);
+    raw := owner.get();
+    pool.each(:(r: int) = raw$* += r * 10;);
+    std::cout << total << " " << acc.load() << " " << out.size() << out.back() << " ";
+    std::cout << sp* << owner* << " ";
+    n := 0;
+    h: Holder = (n&);
+    ptrs: std::vector<*int> = (n&,);
+    pool.each(:(r: int) = h$.p* += r;);
+    pool.each(:(r: int) = ptrs$[0]* += r;);
+    pool.each(:(r: int) = ptrs$.front()* += r;);
+    held: std::optional<*int> = n&;
+    pool.each(:(r: int) = (held$*)* += r;);
+    std::cout << n << "\n";
+}

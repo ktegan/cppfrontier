@@ -1,0 +1,15 @@
+// Source: metafunctions.md "enum" in a mixed file: Cpp1 lines after an
+// `@enum` evaluate its enumerators and constexpr members, in a
+// `static_assert`, a `constexpr` object and a default member initializer,
+// and a Cpp2 constant after them names the Cpp1 constant. Upstream defines
+// the enumerators and members after every Cpp1 line.
+#include <iostream>
+color: @enum type = { red; green; blue; }
+static_assert(color::blue.get_raw_value() == 2);
+constexpr color favorite = color::green;
+k: color == favorite;
+struct holder { color c = color::blue; };
+main: () = {
+    h: holder = ();
+    std::cout << h.c.to_string() << " " << k.to_string() << "\n";
+}

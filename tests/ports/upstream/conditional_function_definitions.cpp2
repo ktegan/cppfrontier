@@ -1,0 +1,12 @@
+// cppfrontier: prints 1. Each definition is emitted inside copies of the directives
+//   that enclose it.
+// upstream: keeps the directives only around the forward declarations, so `f` is
+//   defined twice.
+// upstream-cpp1-error: redefinition of
+#include <iostream>
+#if 1
+f: () -> int = 1;
+#else
+f: () -> int = 2;
+#endif
+main: () = { std::cout << f() << "\n"; }

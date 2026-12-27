@@ -1,0 +1,7 @@
+// cppfrontier: rejects a metafunction argument that the metafunction does not read.
+// upstream: ignores it.
+// expect-error: '@value' takes no arguments
+// upstream-output: 1
+#include <iostream>
+S: @value<int> type = { public x: int = 1; }
+main: () = { s: S = (); std::cout << s.x << "\n"; }

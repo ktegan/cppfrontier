@@ -1,0 +1,14 @@
+// Source: LANGUAGE.md "Cpp1 lines naming later Cpp2": a Cpp2 declaration may
+// be emitted between Cpp1 statements around a `#define`, so `store`, whose
+// member's signature names `stats` after the `#define`, is defined between
+// `stats` and the function that uses it.
+store: type = {
+    public n: int = 3;
+    get: (this) -> stats<int> = (n);
+}
+#include <iostream>
+#define TWICE(x) ((x) * 2)
+template <typename T>
+struct stats { T v; };
+inline int doubled(const store& s) { return TWICE(s.get().v); }
+main: () = { std::cout << doubled(store()) << "\n"; }

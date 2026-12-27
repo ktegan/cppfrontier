@@ -1,0 +1,12 @@
+// A statement keyword names no type, in a type or a type argument.
+// expect-error: (7,22): error: 'for' is a keyword, not a type
+// expect-error: (8,17): error: 'while' is a keyword, not a type
+// expect-error: (10,20): error: 'do' is a keyword, not a type
+// expect-error: (12,27): error: 'return' is a keyword, not a type
+
+f: () -> std::vector<for> = { return (); }
+g: (x: std::map<while, int>) = { }
+main: () = {
+    y: std::vector<do::x> = ();
+}
+h: <T: type = std::vector<return>> () = { }

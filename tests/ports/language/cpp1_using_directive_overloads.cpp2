@@ -1,0 +1,11 @@
+// Source: a Cpp1 `using namespace std;` line beside a Cpp2 overload,
+// ported. The directive nominates Cpp1 code's names in the whole file, so
+// `abs(n)` calls `std::abs(int)`, an exact match, whose result is signed:
+// the comparison is not mixed-sign.
+#include <cstdlib>
+using namespace std;
+abs: (x: long) -> unsigned = 3u;
+main: () = {
+    n: int = -4;
+    std::cout << (abs(n) < n) << "\n";
+}

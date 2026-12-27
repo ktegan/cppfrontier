@@ -1,0 +1,12 @@
+// The second translation unit of header_anonymous_objects.cpp2, whose
+// unnamed objects are on the lines and columns of the first's.
+//
+//
+//
+//
+//
+#include "header_anonymous_objects.h2"
+_: int = note("tu");
+outer: namespace = {
+    _: int = note("tu-outer");
+}

@@ -1,0 +1,5 @@
+// Source: LANGUAGE.md "Declaration ends": each line is Cpp1 or Cpp2 code, so a Cpp1
+// declaration after a Cpp2 one on the same line is reported where it begins.
+// expect-error: cpp1_after_cpp2_line_error.cpp2(4,32): error: token does not begin a declaration - a Cpp1 declaration begins a line of its own
+f: () -> int = { return 1; }   int g() { return 2; }
+main: () = { std::cout << f(); }

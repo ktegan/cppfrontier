@@ -1,0 +1,8 @@
+// expect-error: 6:7 [ufcs-no-viable]
+point: type = { public x: int = 0; }
+main: () = {
+    p: point = ();
+    std::cout << p.x;
+    p.frob(1);
+    std::cout << p.x;
+}

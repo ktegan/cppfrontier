@@ -1,0 +1,33 @@
+// Experiment trait: a generic trait implemented for the events of two namespaces.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+Handler: @trait <E> type = {
+    Out: type;
+    handle: (inout this, e: E) -> Out;
+    twice: (inout this, e: E) -> Out = { _ = handle(e); return handle(e); }
+}
+n1: namespace = { Click: @struct type = { x: int = 0; } }
+n2: namespace = {
+    Key: @struct type = { c: char = 'a'; }
+    H: @struct @impl<Handler<n1::Click>> type = {
+        Out: type == int; n: int = 0;
+        handle: (inout this, e: n1::Click) -> int = { n += e.x; return n; }
+    }
+    HK: @impl<Handler<Key>, H> type = {
+        Out: type == char;
+        handle: (inout h: H, e: Key) -> char = { h.n++; return e.c; }
+    }
+}
+run: <E, W: Handler<E>> (inout w: W, e: E) -> W::Out = w.twice(e);
+main: () = {
+    h: n2::H = ();
+    std::cout << h.twice(n1::Click(3)) << h.handle(n2::Key('k'));
+    std::cout << run(h, n1::Click(1)) << run<n2::Key>(h, n2::Key('z'));
+    std::cout << h.n << "\n";
+}

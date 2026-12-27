@@ -1,0 +1,25 @@
+// Experiment newtype (docs/EXPERIMENTS.md): `x as U` converts a @newtype<U>
+// to its underlying type by its explicit conversion function, also for a `U`
+// with an initializer_list constructor that `x` converts to an element of,
+// such as `std::vector<std::any>`, which `U{x}` would make a one-element
+// vector of. So for an lvalue, a const one and an rvalue alike, and for a
+// type template's newtype. Each size is 3.
+// flags: -experiment=newtype
+#include <any>
+#include <vector>
+#include <iostream>
+anys: type == std::vector<std::any>;
+Bag: @newtype<anys> type = { }
+Of: <T> type = {
+    Bag: @newtype<std::vector<T>> type = { }
+}
+make: (v: anys) -> Bag = Bag(v);
+main: () = {
+    v: anys = (1, 2, 3);
+    b := v as Bag;
+    c: const Bag = Bag(v);
+    o := Of<std::any>::Bag(v);
+    w: anys = b as anys;
+    std::cout << (b as anys).size() << (c as anys).size() << (make(v) as anys).size();
+    std::cout << (o as anys).size() << w.size() << "\n";
+}

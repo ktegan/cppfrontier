@@ -1,0 +1,7 @@
+// cppfrontier: a call of a fundamental type's name is a conversion,
+//   `static_cast<cpp2::i64>(5)`.
+// upstream: tests for a member `cpp2::i64` of 5, and g++ rejects the test.
+// upstream-cpp1-error: is not a class member
+#include <iostream>
+
+main: () = { std::cout << 5.i64() << "\n"; }

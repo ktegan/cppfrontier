@@ -1,0 +1,31 @@
+// Experiment trait: `this: Named;` in a trait requires another trait, whose
+// functions the trait's bodies, its users and its dyn_ type have. A trait
+// without functions is a marker, which only an @impl satisfies.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+Named: @trait type = { name: (this) -> std::string; }
+Marker: @trait type = { }
+Entity: @trait type = {
+    this: Named;
+    id: (this) -> int;
+    bump: (inout this);
+    label: (this) -> std::string = name() + "#" + std::to_string(id());
+    bump2: (inout this) = { bump(); this.bump(); }
+}
+User: @basic_value @impl<Named> @impl<Entity> @impl<Marker> type = {
+    public n: int = 3;
+    name: (this) -> std::string = "user";
+    id: (this) -> int = n;
+    bump: (inout this) = { n++; }
+}
+show: <T: Named> (x: T) -> std::string = x.name();
+use: <T: Entity> (inout x: T) = { x.bump2(); std::cout << show(x) << " " << x.label() << "\n"; }
+main: () = {
+    u: User = ();
+    use(u);
+    d: dyn_Entity = u;
+    use(d);
+    n: dyn_Named = d;
+    std::cout << n.name() << " " << Marker<User> << Marker<int> << "\n";
+}

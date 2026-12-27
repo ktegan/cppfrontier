@@ -1,0 +1,21 @@
+// cppfrontier: rejects a function that matches a virtual function of the base and
+//   does not say `override`.
+// upstream: prints B. It declares a `(this)` function `const&` and a `(virtual this)`
+//   one `const`, so `D::f` hides `B::f` and does not override it.
+// expect-error: overrides a virtual function of the base 'B'
+// upstream-output: B
+#include <iostream>
+B: @polymorphic_base type = {
+    operator=: (out this) = { }
+    f: (virtual this) = { std::cout << "B\n"; }
+}
+D: type = {
+    this: B = ();
+    operator=: (out this) = { }
+    f: (this) = { std::cout << "D\n"; }
+}
+main: () = {
+    d: D = ();
+    p: *B = d&;
+    p*.f();
+}

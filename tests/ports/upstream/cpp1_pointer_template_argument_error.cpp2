@@ -1,0 +1,10 @@
+// cppfrontier: rejects `int*` as a template argument, and suggests `*int`.
+// upstream: reads it as a dereference of `int`, which does not compile.
+// expect-error: 'int*' is a Cpp1 declarator; write the Cpp2 type '*int'
+// upstream-cpp1-error: template argument 1 is invalid
+#include <vector>
+
+main: () = {
+    v: std::vector<int*> = ();
+    _ = v;
+}

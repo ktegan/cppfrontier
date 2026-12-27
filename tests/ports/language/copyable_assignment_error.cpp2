@@ -1,0 +1,30 @@
+// Source: metafunctions.md "copyable": a copyable type has (copy and move) x
+// (construction and assignment). types.md generates the copy assignment from
+// `(out this, that)` only when no more specific copy or move function is
+// written, so with a move function the copy assignment must be written too.
+// Upstream accepts these types, which are then not copy assignable.
+// expect-error: (11,1): error: this type is not copy assignable - when you provide (out this, that) and a move operator= signature, you must also provide the copy assignment (inout this, that)
+// expect-error: (16,1): error: this type is not copy assignable
+// expect-error: (21,1): error: '@copyable' cannot follow '@copy_constructible', which generates a move constructor
+#include <string>
+
+moved_assign: @value type = {
+    public s: std::string = "a";
+    operator=: (out this, that) = { }
+    operator=: (inout this, move that) = { }
+}
+moved_construct: @copyable type = {
+    public s: std::string = "b";
+    operator=: (out this, that) = { }
+    operator=: (out this, move that) = { }
+}
+constructible: @copy_constructible @copyable type = {
+    public s: std::string = "c";
+}
+complete: @copyable type = {
+    public s: std::string = "d";
+    operator=: (out this, that) = { }
+    operator=: (out this, move that) = { }
+    operator=: (inout this, that) = { }
+}
+main: () = { }

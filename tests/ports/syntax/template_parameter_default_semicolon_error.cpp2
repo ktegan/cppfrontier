@@ -1,0 +1,11 @@
+// A ';' does not end a template parameter's default; the list is read on
+// without it, so the declaration after it is checked too.
+// expect-error: (7,15): error: a default argument ends at the ',' or '>' after it - remove the ';'
+// expect-error: (8,15): error: a default argument ends at the ',' or '>' after it - remove the ';'
+// expect-error: (9,31): error: a default argument ends at the ',' or '>' after it - remove the ';'
+
+f: <N: int = 1;> () = { }
+g: <N: int = 1;, M: int = 2> () = { }
+T: <U: type = std::vector<int>;> type = { }
+
+main: () = { }

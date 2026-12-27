@@ -1,0 +1,14 @@
+// Source: objects.md: a list has no type of its own, so a `for` range list,
+// whose element type is deduced from its items, cannot hold one, also in
+// grouping parentheses or empty; a typed item has a type. Upstream emits a
+// range that does not deduce, which does not compile.
+// expect-error: (9,10): error: a list '(...)' has no type, so a range list holding one has no element type to deduce
+// expect-error: (10,13): error: a list '(...)' has no type, so a range list holding one has no element type to deduce
+// expect-error: (11,10): error: a list '(...)' has no type, so a range list holding one has no element type to deduce
+main: () = {
+    for ((1, 2), (3, 4)) do (e) { _ = e; }
+    for (1, ((2, 3))) do (e) { _ = e; }
+    for ((), 1) do (e) { _ = e; }
+    for (:std::pair<int, int> = (1, 2), :std::pair<int, int> = (3, 4)) do (e) { _ = e; }
+    for (((1, 2))) do (e) { _ = e; }
+}

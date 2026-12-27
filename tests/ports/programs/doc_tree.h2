@@ -1,0 +1,72 @@
+// The document tree that json_printer.cpp2 prints: a node holding a
+// std::variant of its kinds, lookups by key and index, and a walk that
+// counts the nodes of each kind.
+
+doc: namespace = {
+
+array: type == std::vector<node>;
+object: type == std::vector<std::pair<std::string, node>>;
+null_t: @struct type = { }
+
+payload: type == std::variant<null_t, bool, i64, double, std::string, array, object>;
+
+node: type = {
+    public v: payload = null_t();
+
+    operator=: (out this) = { }
+    operator=: (implicit out this, b: bool) = { v = b; }
+    operator=: (implicit out this, i: int) = { v = i as i64; }
+    operator=: (implicit out this, i: i64) = { v = i; }
+    operator=: (implicit out this, d: double) = { v = d; }
+    operator=: (implicit out this, s: std::string) = { v = s; }
+    operator=: (implicit out this, s: * const char) = { v = std::string(s); }
+    operator=: (implicit out this, a: array) = { v = a; }
+    operator=: (implicit out this, o: object) = { v = o; }
+    operator=: (out this, that) = { v = that.v; }
+
+    is_container: (this) -> bool = v is array || v is object;
+
+    get: (this, key: std::string_view) -> * const node = {
+        if v is object {
+            for (v as object) do (kv) {
+                if kv.first == key { return kv.second&; }
+            }
+        }
+        return nullptr;
+    }
+
+    at: (this, i: std::size_t) -> * const node = {
+        if v is array && i < (v as array).size() {
+            return (v as array)[i]&;
+        }
+        return nullptr;
+    }
+}
+
+// Counts nodes of each kind.
+stats: @struct type = {
+    nulls: int = 0;
+    bools: int = 0;
+    numbers: int = 0;
+    strings: int = 0;
+    containers: int = 0;
+    depth: int = 0;
+}
+
+walk: (n: node, inout s: stats, level: int) = {
+    s.depth = std::max(s.depth, level);
+    if n.v is null_t { s.nulls++; }
+    else if n.v is bool { s.bools++; }
+    else if n.v is i64 || n.v is double { s.numbers++; }
+    else if n.v is std::string { s.strings++; }
+    else if n.v is array {
+        s.containers++;
+        for n.v as array do (child) { walk(child, s, level + 1); }
+    }
+    else if n.v is object {
+        s.containers++;
+        for n.v as object do (kv) { walk(kv.second, s, level + 1); }
+    }
+}
+
+}

@@ -1,0 +1,20 @@
+// cppfrontier: a constraint may call a member function in UFCS form. It calls the
+//   UFCS function object for the name, as in `decltype`, so the declaration and the
+//   definition of the template have the same constraint.
+// upstream: emits a UFCS lambda.
+// Source: declarations.md "requires".
+// upstream-cpp1-error: non-local lambda expression cannot have a capture-default
+#include <iostream>
+#include <string>
+#include <vector>
+first: <T> (x: T) -> int requires (T().empty()) = x.ssize();
+box: <T> type requires (T().size() == 0) = {
+    public v: T = ();
+    count: (this) -> int = v.ssize();
+}
+main: () = {
+    s: std::string = "abc";
+    b: box<std::vector<int>> = ();
+    b.v.push_back(1);
+    std::cout << first(s) << " " << b.count() << "\n";
+}

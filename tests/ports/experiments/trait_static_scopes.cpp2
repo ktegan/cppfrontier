@@ -1,0 +1,20 @@
+// Experiment trait: calls of a trait function without `this` in members,
+// function expressions and constrained templates.
+// flags: -experiment=trait
+Size: @trait type = { size: () -> int; }
+Four: @struct @impl<Size> type = { v: int = 0; size: () -> int == 4; }
+Three: @impl<Size, double> type = { size: () -> int == 3; }
+arr: <T: Size> () -> int = { p := T::size&; return p*() + :() -> int = T::size() + 1;(); }
+Holder: <T: Size> type = {
+    n: int = T::size();
+    m: int = 0;
+    operator=: (out this) = { m = T::size() * 2; }
+    get: (this) -> int = n + m + T::size();
+    h: <U: Size> (this) -> int = U::size();
+}
+con: <T> () -> int requires Size<T> = T::size();
+A: type == Four;
+main: () = {
+    h: Holder<double> = ();
+    std::cout << arr<Four>() << arr<double>() << " " << h.get() << h.h<Four>() << con<Four>() << A::size() << " " << (:() -> int = double::size();)() << "\n";
+}

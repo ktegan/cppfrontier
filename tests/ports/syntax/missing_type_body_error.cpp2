@@ -1,0 +1,16 @@
+// Source: types.md and namespaces.md: a type or namespace is defined by its
+// `= { ... }` body, and Cpp2 has no forward declarations to write, so one
+// declared without a body is diagnosed at the ';'.
+// expect-error: (8,8): error: a type must have a '= { ... }' body - write 'n: type = { }' for an empty one
+// expect-error: (9,12): error: a type must have a '= { ... }' body - write 'm: type = { }' for an empty one
+// expect-error: (10,13): error: a namespace must have a '= { ... }' body - write 'q: namespace = { }' for an empty one
+// expect-error: (12,16): error: a type must have a '= { ... }' body - write 'inner: type = { }' for an empty one
+n: type;
+m: <T> type;
+q: namespace;
+o: type = {
+    inner: type;
+    x: int = 1;
+}
+e: type = { }
+main: () = { std::cout << o().x << "\n"; }

@@ -1,0 +1,20 @@
+// An alias or concept that names what a later Cpp1 line declares follows
+// that line, as a function or type that names it does: a type alias, a
+// constant, a namespace alias and a concept. Upstream emits them before the
+// Cpp1 lines, which does not compile.
+#include <iostream>
+#include <type_traits>
+P: type == geo::point;
+origin_x: int == geo::origin;
+G: namespace == geo;
+IsPoint: <T> concept = geo::is_point<T>;
+#define GEO_ORIGIN 3
+namespace geo {
+struct point { int x = 4; };
+constexpr int origin = GEO_ORIGIN;
+template<class T> constexpr bool is_point = std::is_same_v<T, point>;
+}
+main: () = {
+    p: P = ();
+    std::cout << p.x << " " << origin_x << " " << G::origin << " " << IsPoint<P> << "\n";
+}

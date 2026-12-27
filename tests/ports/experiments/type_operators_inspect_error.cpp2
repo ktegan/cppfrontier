@@ -1,0 +1,7 @@
+// Experiment type-operators (docs/EXPERIMENTS.md): an inspect's result type
+// takes the checks of a declared type.
+// flags: -experiment=type-operators
+// expect-error: the type operator '|' needs a type on both sides
+main: () = {
+    x := inspect 1 -> int | { is _ = 1; };
+}

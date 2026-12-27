@@ -1,0 +1,12 @@
+bfs: Avon Bury Cork Fife Dale Elm
+  Avon 0
+  Bury 7
+  Cork 9
+  Dale 20
+  Elm 20
+  Fife 11
+components: 1
+components with island: 2
+a < c true, hash equal true
+order: wake coffee breakfast shower dress leave
+cyclic sort ok: false

@@ -1,0 +1,25 @@
+// Source: functions.md "Return values" (`-> _`) and objects.md.
+// cppfrontier: defines a function whose return type is deduced where it appears, when
+//   a later data member's initializer, an object's type or a type alias names it,
+//   which Cpp1 checks where each is declared.
+// upstream: defines it with the other functions, after the types.
+// upstream-cpp1-error: before deduction of
+#include <iostream>
+#include <vector>
+
+default_size: () -> _ = 10;
+make: () -> _ = 21;
+
+g: decltype(make()) = make();
+value_type: type == decltype(make());
+
+S: type = {
+    public size: int = default_size();
+    public m: value_type = make();
+    public v: std::vector<decltype(make())> = (make(), 2);
+}
+
+main: () = {
+    s: S = ();
+    std::cout << s.size << " " << s.m << " " << s.v.size() << " " << g << "\n";
+}

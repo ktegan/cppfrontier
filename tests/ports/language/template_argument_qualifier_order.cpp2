@@ -1,0 +1,22 @@
+// Source: hello-world.md "Order-independent by default": a type whose data
+// member's template argument names a member of a later type, `A::k`, needs
+// that type complete, so it is not moved ahead of a base of that type that
+// names it in a signature, also when the types are templates.
+#include <array>
+A_base: type = {
+    make: (this) -> B = ();
+    k: int == 4;
+}
+B: @struct type = { arr: std::array<int, A::k> = (); }
+A: type = { this: A_base = (); }
+T_base: <U: type> type = {
+    make: (this) -> S<int> = ();
+    k: int == 3;
+}
+S: @struct <U: type> type = { arr: std::array<int, T<int>::k + 1> = (); }
+T: <U: type> type = { this: T_base<int> = (); }
+main: () = {
+    a: A = ();
+    t: T<long> = ();
+    std::cout << a.make().arr.size() << t.make().arr.size() << "\n";
+}

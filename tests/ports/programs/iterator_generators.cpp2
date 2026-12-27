@@ -1,0 +1,205 @@
+// Source: written for cppfrontier as a larger program that leans on the
+// standard library. Exercises: generators without coroutines: Cpp2 iterator
+// and sentinel types that model std::input_iterator and
+// std::forward_iterator, used in Cpp2 for loops and in std::ranges
+// pipelines and algorithms.
+
+#include <algorithm>
+#include <cstdint>
+#include <format>
+#include <iostream>
+#include <iterator>
+#include <numeric>
+#include <ranges>
+#include <string>
+#include <vector>
+
+// An endless Fibonacci sequence: an input iterator with a sentinel.
+fib_range: @copyable type = {
+    operator=: (out this) = { }
+    sentinel: @struct type = { }
+
+    iterator: type = {
+        public difference_type: type == std::ptrdiff_t;
+        public value_type: type == u64;
+        a: u64 = 0;
+        b: u64 = 1;
+
+        operator=: (out this) = { }
+        operator=: (out this, that) = { a = that.a; b = that.b; }
+        operator*: (this) -> u64 = a;
+        operator++: (inout this) -> forward iterator = {
+            next := a + b;
+            a = b;
+            b = next;
+            return this;
+        }
+        operator==: (this, _: sentinel) -> bool = false;
+    }
+
+    begin: (this) -> iterator = ();
+    end: (this) -> sentinel = ();
+}
+
+// A Collatz trajectory: finite, ends when it reaches 1.
+collatz: @copyable type = {
+    start: u64;
+    operator=: (out this, n: u64) = { start = n; }
+
+    sentinel: @struct type = { }
+    iterator: type = {
+        public difference_type: type == std::ptrdiff_t;
+        public value_type: type == u64;
+        n: u64 = 0;
+        done: bool = false;
+        operator=: (out this) = { }
+        operator=: (out this, v: u64) = { n = v; done = v == 0; }
+        operator=: (out this, that) = { n = that.n; done = that.done; }
+        operator*: (this) -> u64 = n;
+        operator++: (inout this) -> forward iterator = {
+            if n == 1 { done = true; }
+            else if n % 2 == 0 { n /= 2; }
+            else { n = 3 * n + 1; }
+            return this;
+        }
+        operator==: (this, _: sentinel) -> bool = done;
+    }
+    begin: (this) -> iterator = (start);
+    end: (this) -> sentinel = ();
+}
+
+// A forward range over the lines of a string, with iterator equality.
+lines: @copyable type = {
+    text: std::string_view;
+    operator=: (out this, t: std::string_view) = { text = t; }
+
+    iterator: type = {
+        public difference_type: type == std::ptrdiff_t;
+        public value_type: type == std::string_view;
+        public iterator_concept: type == std::forward_iterator_tag;
+        src: std::string_view = ();
+        pos: std::size_t = 0;
+        len: std::size_t = 0;
+
+        operator=: (out this) = { }
+        operator=: (out this, s: std::string_view, p: std::size_t) = {
+            src = s;
+            pos = p;
+            len = 0;
+            measure();
+        }
+        operator=: (out this, that) = { src = that.src; pos = that.pos; len = that.len; }
+        measure: (inout this) = {
+            if pos >= src.size() { pos = src.size(); len = 0; return; }
+            nl := src.find('\n', pos);
+            if nl == std::string_view::npos { len = src.size() - pos; }
+            else { len = nl - pos; }
+        }
+        operator*: (this) -> std::string_view = src.substr(pos, len);
+        operator++: (inout this) -> forward iterator = {
+            pos += len + 1;
+            if pos > src.size() { pos = src.size(); }
+            measure();
+            return this;
+        }
+        operator==: (this, o: iterator) -> bool = pos == o.pos;
+    }
+
+    begin: (this) -> iterator = (text, 0);
+    end: (this) -> iterator = (text, text.size());
+}
+
+// A generic generator built from a state and a step function.
+unfold: @copyable <State, Step> type = {
+    state: State;
+    step: Step;
+    operator=: (out this, s: State, f: Step) = { state = s; step = f; }
+
+    sentinel: @struct type = { }
+    iterator: type = {
+        public difference_type: type == std::ptrdiff_t;
+        public value_type: type == State;
+        cur: State = ();
+        f: Step;
+        operator=: (out this) = { f = (); }
+        operator=: (out this, s: State, g: Step) = { cur = s; f = g; }
+        operator=: (out this, that) = { cur = that.cur; f = that.f; }
+        operator=: (inout this, that) = { cur = that.cur; }
+        operator*: (this) -> State = cur;
+        operator++: (inout this) -> forward iterator = { cur = f(cur); return this; }
+        operator==: (this, _: sentinel) -> bool = false;
+    }
+    begin: (this) -> iterator = (state, step);
+    end: (this) -> sentinel = ();
+}
+
+static_assert(std::input_iterator<fib_range::iterator>);
+static_assert(std::sentinel_for<fib_range::sentinel, fib_range::iterator>);
+static_assert(std::ranges::input_range<collatz>);
+static_assert(std::forward_iterator<lines::iterator>);
+static_assert(std::ranges::forward_range<lines>);
+
+print_all: (label: std::string_view, copy r) = {
+    std::cout << label << ":";
+    for r do (x) { std::cout << " " << x; }
+    std::cout << "\n";
+}
+
+main: () = {
+    print_all("fib", fib_range() | std::views::take(15));
+    print_all("even fib", fib_range()
+        | std::views::filter(:(x: u64) = x % 2 == 0)
+        | std::views::take_while(:(x: u64) = x < 100000u));
+
+    // Hand-written loop with an early exit over an endless generator.
+    count := 0;
+    for fib_range() do (f) {
+        if f > 1000000u {
+            std::cout << std::format("first fib over a million: {} (index {})\n", f, count);
+            break;
+        }
+        count++;
+    }
+
+    print_all("collatz 6", collatz(6));
+    longest: u64 = 0;
+    longest_len: std::ptrdiff_t = 0;
+    for std::views::iota(1u, 30u) do (n) {
+        len := std::ranges::distance(collatz(n));
+        if len > longest_len { longest_len = len; longest = n; }
+    }
+    std::cout << std::format("longest collatz below 30: {} with {} steps\n", longest, longest_len);
+    peak := std::ranges::max(collatz(27));
+    std::cout << std::format("peak of 27: {}\n", peak);
+
+    text: std::string = "alpha beta\n\ngamma\ndelta epsilon zeta\nlast";
+    ls := lines(text);
+    n := 0;
+    for ls do (line) {
+        n++;
+        std::cout << std::format("{}: [{}] {}\n", n, line, line.size());
+    }
+    longest_line := std::ranges::max_element(ls, :(a: std::string_view, b: std::string_view) = a.size() < b.size());
+    std::cout << "longest line: " << longest_line* << "\n";
+    nonempty := std::ranges::count_if(ls, :(l: std::string_view) = !l.empty());
+    std::cout << "non-empty lines: " << nonempty << "\n";
+    words := ls | std::views::transform(:(l: std::string_view) = std::ranges::count(l, ' ') + (!l.empty()) as int);
+    std::cout << "words: " << std::accumulate(words.begin(), words.end(), 0) << "\n";
+    // Two passes over a forward range see the same lines.
+    first := ls.begin();
+    second := ls.begin();
+    second++;
+    std::cout << std::format("multipass: {} {} {}\n", first*, second*, first == ls.begin());
+
+    // Generic unfold: powers of three, a linear congruential generator.
+    pow3 := unfold(1, :(x: int) -> int = x * 3);
+    print_all("powers of 3", pow3 | std::views::take(8));
+    lcg := unfold(42u, :(x: u32) -> u32 = x * 1103515245u + 12345u);
+    print_all("lcg mod 100", lcg | std::views::drop(1) | std::views::take(6) | std::views::transform(:(x: u32) = x % 100));
+
+    // Zip two generators.
+    for std::views::zip(fib_range(), collatz(7)) | std::views::take(5) do (pr) {
+        std::cout << std::format("({}, {}) ", std::get<0>(pr), std::get<1>(pr));
+    }
+    std::cout << "\n";
+}

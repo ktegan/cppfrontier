@@ -1,0 +1,12 @@
+// cppfrontier: prints 12. A subscript whose index expands a pack may have several
+//   indexes, and is not checked.
+// upstream: checks it as one index.
+// upstream-cpp1-error: error: expected
+#include <iostream>
+at: <T: type> (x: T, i: int) -> int = i;
+S: type = {
+    operator=: (out this) = { }
+    operator[]: (this, i: int, j: int) -> int = i * 10 + j;
+}
+f: (xs...: int) -> int = { s: S = (); return s[xs...]; }
+main: () = { std::cout << f(1, 2) << "\n"; }

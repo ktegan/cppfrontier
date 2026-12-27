@@ -1,0 +1,25 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a Cpp1 template header or
+// requires-clause that ends the line before a Cpp2 declaration does not apply
+// to it, and is reported at that line, as is one on the Cpp2 declaration's
+// line. A Cpp1 template whose declaration ends on its line is not.
+// expect-error: (15,1): error: a Cpp1 template header or requires-clause ends this line, and does not apply to the Cpp2 declaration after it - a Cpp2 template declares its parameters after its name, as `f: <T> () = ...`
+// expect-error: (17,1): error: a Cpp1 template header or requires-clause ends this line, and does not apply to the Cpp2 declaration after it - a Cpp2 template declares its parameters after its name, as `f: <T> () = ...`
+// expect-error: (20,11): error: a Cpp1 template header or requires-clause ends this line, and does not apply to the Cpp2 declaration after it - a Cpp2 template declares its parameters after its name, as `f: <T> () = ...`
+// expect-error: (22,1): error: a Cpp1 template header or requires-clause ends this line, and does not apply to the Cpp2 declaration after it - a Cpp2 template declares its parameters after its name, as `f: <T> () = ...`
+// expect-error: (24,1): error: a Cpp1 template header does not apply to the Cpp2 declaration after it - a Cpp2 template declares its parameters after its name, as `f: <T> () = ...`
+#include <iostream>
+template <typename T> int one(T) { return 1; }
+template <typename T>
+    requires (sizeof(T) > 1)
+int two(T) { return 2; }
+template <typename T>
+f: () -> int = 1;
+template <>
+g: () -> int = 2;
+template <typename T,
+          typename U>
+h: () -> int = 3;
+template <typename T> requires (sizeof(T) > 1)
+k: () -> int = 4;
+template <typename T, typename U = std::vector<int>> m: () -> int = 5;
+main: () = std::cout << f() << g() << h() << k() << one(0) << two(0) << "\n";

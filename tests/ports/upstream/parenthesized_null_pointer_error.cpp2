@@ -1,0 +1,11 @@
+// cppfrontier: rejects a null pointer value in grouping parentheses, as without them.
+// upstream: rejects `= nullptr`, but accepts `= (nullptr)`.
+// errors-from: clang
+// expect-error: pointer cannot be initialized to null or int
+// upstream-output: 1
+#include <iostream>
+
+main: () = {
+    p: *int = (nullptr);
+    std::cout << (p == nullptr) << "\n";
+}

@@ -1,0 +1,19 @@
+// Source: safety.md "Pointer arithmetic": a member reached through an object
+// is a pointer when the object's type, found by scope lookup, declares it
+// one, so a Cpp1 type of the same name as a Cpp2 type with a pointer member
+// has its own members.
+#include <iostream>
+namespace lib { struct S { int p = 0; }; }
+N: namespace = {
+    S: type = {
+        public p: *int;
+        operator=: (out this, q: *int) = { p = q; }
+    }
+}
+main: () = {
+    s: lib::S = ();
+    s.p++;
+    x := 5;
+    t: N::S = x&;
+    std::cout << s.p << (t.p)* << "\n";
+}

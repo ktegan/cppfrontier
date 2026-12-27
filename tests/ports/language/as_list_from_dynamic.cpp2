@@ -1,0 +1,20 @@
+// Source: expressions.md "as": `x as T` of a `std::any`, `std::optional` or
+// `std::variant` holding a `T` is the `T` it holds, also for a `T` with an
+// initializer_list constructor that `x` converts to an element of, such as
+// `std::vector<std::any>`, where `T{x}` would also apply and upstream's call
+// is ambiguous. Each size is 3.
+#include <any>
+#include <optional>
+#include <variant>
+#include <vector>
+#include <iostream>
+anys: type == std::vector<std::any>;
+main: () = {
+    g: anys = (1, 2, 3);
+    a: std::any = g;
+    o: std::optional<anys> = g;
+    v: std::variant<anys, int> = g;
+    std::cout << (a as anys).size() << (o as anys).size() << (v as anys).size();
+    r := inspect a -> anys { is anys = a as anys; is _ = (); };
+    std::cout << r.size() << "\n";
+}

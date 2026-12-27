@@ -1,0 +1,14 @@
+// cppfrontier: rejects a range from a signed to an unsigned bound.
+// upstream: converts -1 to the largest value, so the first index is not -1.
+// errors-from: clang
+// expect-error: the bounds of 'lo..<v.size()' are signed and unsigned, and a negative 'lo' would become a large value - use 'as' to change the signedness of one bound
+// upstream-output: first index: 18446744073709551615
+// upstream-output: no index
+#include <iostream>
+#include <vector>
+main: () = {
+    v: std::vector<int> = (1, 2);
+    lo: int = -1;
+    for lo ..< v.size() do (i) { std::cout << "first index: " << i << "\n"; break; }
+    std::cout << "no index\n";
+}

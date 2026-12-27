@@ -1,0 +1,7 @@
+// Source: metafunctions.md: a metafunction is applied as `@name`, and takes
+// arguments as `@name<arguments>`, not a call.
+// expect-error: (4,10): error: a metafunction takes no '()': write '@value', or '@value<arguments>' to pass arguments
+V: @value() type = {
+    public d: int = 0;
+}
+main: () = { }

@@ -1,0 +1,6 @@
+// cppfrontier: prints 1. `[:^alpha:]` matches what is not a letter, as in Perl.
+// upstream: rejects a negated POSIX class.
+// upstream-error: Unsupported character class
+#include <iostream>
+S: @regex type = { regex := R"([[:^alpha:]])"; }
+main: () = { s: S = (); std::cout << s.regex.search("5").matched << "\n"; }

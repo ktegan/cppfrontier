@@ -1,0 +1,6 @@
+// cppfrontier: rejects `\d` in an ordinary string literal, which has no such escape.
+// upstream: takes it as the regular expression's `\d`.
+// expect-error: '\d' is not an escape sequence
+// upstream-output:
+S: @regex type = { regex := "a\d"; }
+main: () = { s: S = (); _ = s; }

@@ -1,0 +1,10 @@
+// cppfrontier: rejects it. The constraint ends at its first `==`, which starts the
+//   body, and the body `3 = 6` is an assignment.
+// upstream: reads it so too, and emits the assignment.
+// expect-error: this '==' ends the 'requires' constraint and begins the body
+// upstream-cpp1-error: lvalue required as left operand of assignment
+#include <type_traits>
+
+f: <T> (x: T) -> int requires sizeof(T) == 4 = 6;
+
+main: () = { _ = f(1); }

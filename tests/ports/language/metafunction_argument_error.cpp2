@@ -1,0 +1,11 @@
+// Source: metafunctions.md: a metafunction argument that the metafunction
+// does not read is an error, as template parameters written without a space
+// before the `<`; `@struct` reads only upstream's `noforward`.
+// expect-error: (7,11): error: '@value' takes no arguments, and 'T' would be ignored; template parameters follow a space, as in '@value <T> type'
+// expect-error: (8,14): error: '@enum' takes one argument, and 'i32' would be ignored
+// expect-error: (9,12): error: the argument of '@struct' can only be 'noforward', not 'foo'
+p: @value<T> type = { x: T = (); }
+e: @enum<u8, i32> type = { a; b; }
+s: @struct<foo> type = { v: int = 0; }
+n: @struct<noforward> type = { v: int = 0; }
+main: () = { }

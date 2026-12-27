@@ -1,0 +1,12 @@
+// cppfrontier: prints 0. `keep(s)` copies `s`, as only `move s` moves it.
+// upstream: prints 1. The last mention of `s` moves it, so `p*` reads a moved-from string.
+// upstream-output: 1
+#include <iostream>
+#include <string>
+keep: (copy s: std::string) = { }
+main: () = {
+    s: std::string = "a string that is on the heap";
+    p := s&;
+    keep(s);
+    std::cout << p*.empty() << "\n";
+}

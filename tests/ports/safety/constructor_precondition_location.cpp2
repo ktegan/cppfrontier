@@ -1,0 +1,50 @@
+// Source: docs/UPSTREAM_AUDIT.md (function contracts). A constructor checks
+// its preconditions in its member initializers, each in a lambda that
+// captures the source location where it is created: a violation names the
+// constructor and the line of its `pre`, also for a check after the bases.
+// Upstream checks them in the body, which names the constructor too.
+#include <filesystem>
+#include <iostream>
+#include <source_location>
+#include <string>
+
+report: (msg: * const char, copy where: std::source_location) = {
+    name: std::string = where.function_name();
+    if name.find("lambda") != std::string::npos {
+        name = "a lambda";
+    }
+    else {
+        name = name.substr(0, name.find('('));
+    }
+    std::cout << std::filesystem::path(where.file_name()).filename().string() << "("
+              << where.line() << ") " << name << ": " << msg << "\n";
+}
+
+base: type = {
+    public n: int = 0;
+    operator=: (out this, x: int) = { n = x; }
+}
+
+holder: type = {
+    this: base;
+    public s: std::string;
+    operator=: (out this, x: std::string, y: int)
+        pre(x.ssize() > 3, "short")
+        pre<cpp2::testing>(y > 0, "not positive")
+    = {
+        base = (y);
+        s = x;
+    }
+    operator=: (out this, y: int) pre(n > 5, "small base") = {
+        base = (y);
+        s = "after bases";
+    }
+}
+
+main: () = {
+    cpp2::default.set_handler(report&);
+    cpp2::testing.set_handler(report&);
+    a: holder = ("ab", -1);
+    b: holder = (1);
+    std::cout << a.s << ", " << b.s << "\n";
+}

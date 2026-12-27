@@ -1,0 +1,12 @@
+// cppfrontier: discards a comma fold as a whole, and each of its operands.
+// upstream: emits braces around it, `static_cast<void>({ show(xs), ... })`.
+// upstream-cpp1-error: expected primary-expression before
+#include <iostream>
+
+show: (x) = { std::cout << x; }
+all: (xs...: _) = { _ = (show(xs), ...); }
+
+main: () = {
+    all(1, 2);
+    std::cout << "\n";
+}

@@ -1,0 +1,121 @@
+// Source: LANGUAGE.md "Returns": a function expression that outlives the
+// function, returned, assigned to `this.x`, an `out` parameter, a named
+// return value or a namespace object, or a local holding one that is
+// returned, also as the argument of a function wrapper it constructs,
+// `std::function(:() = k&$*)`, or of a typed value of one,
+// `:std::function<() -> int> = :() = k&$*`, cannot capture the address of a local or a
+// `copy` parameter, `s&$`, a local holding one, `p$` for `p := k&;`, an
+// iterator into a local, `it$` for `it := v.begin();`, also through
+// `std::next`, or a view of a local, `w$` for `w: std::string_view = s;`:
+// its call reads the object after the function ends. A copy, `s$`, the
+// address of an `in` class parameter, which is the caller's, or of an
+// `inout` one, an iterator into an `inout` one, the index a string's `find`
+// returns, a capture of an `in` number, and a function expression stored in
+// a local are accepted.
+// Upstream emits the dangling capture.
+// expect-error: (34,9): error: this function expression outlives the function
+// expect-error: (43,5): error: this function expression outlives the function
+// expect-error: (48,5): error: this function expression outlives the function
+// expect-error: (50,69): error: this function expression outlives the function
+// expect-error: (59,5): error: this function expression outlives the function
+// expect-error: (63,5): error: this function expression outlives the function
+// expect-error: (68,5): error: this function expression outlives the function
+// expect-error: (72,5): error: this function expression outlives the function
+// expect-error: (80,5): error: this function expression outlives the function
+// expect-error: (85,5): error: this function expression outlives the function
+// expect-error: (89,5): error: this function expression outlives the function
+// expect-error: (95,5): error: this function expression outlives the function
+// expect-error: (108,5): error: this function expression outlives the function
+// expect-error: (113,5): error: this function expression outlives the function
+holder: type = {
+    public f: std::function<() -> int> = :() -> int = 0;
+    set: (inout this) = {
+        n := 5;
+        this.f = :() -> int = n&$*;
+    }
+    ok: (inout this, n: int) = {
+        this.f = :() -> int = n$;
+    }
+}
+g: std::function<() -> int> = :() -> int = 0;
+a: () -> std::function<() -> std::string_view> = {
+    s: std::string = "abc";
+    return :() -> std::string_view = s&$*;
+}
+b: () -> std::function<() -> std::string_view> = {
+    s: std::string = "abc";
+    w: std::string_view = s;
+    return :() -> std::string_view = w$;
+}
+c: (copy s: std::string) -> std::function<() -> std::string_view> = :() -> std::string_view = s&$*;
+d: (s: std::string) -> std::function<() -> std::string_view> = :() -> std::string_view = s&$*;
+e: () -> std::function<() -> std::string> = {
+    s: std::string = "abc";
+    return :() -> std::string = s$;
+}
+h: (out r: std::function<() -> int>) = {
+    k := 1;
+    p := k&;
+    r = :() -> int = p$*;
+}
+i: () = {
+    k := 2;
+    g = :() -> int = k&$*;
+}
+j: () -> std::function<() -> int> = {
+    k := 3;
+    f := :() -> int = k&$*;
+    return f;
+}
+k2: () -> (r: std::function<() -> int>) = {
+    k := 3;
+    r = :() -> int = k&$*;
+}
+l: (inout v: std::vector<int>) -> std::function<() -> int> = {
+    return :() -> int = v&$*.ssize() as int;
+}
+m: () -> std::function<() -> int> = {
+    v: std::vector<int> = (1, 2, 3);
+    it := v.begin();
+    return :() -> int = it$*;
+}
+n: () -> std::function<() -> int> = {
+    v: std::vector<int> = (1, 2, 3);
+    it := std::next(v.begin());
+    return :() -> int = it$*;
+}
+o: () -> std::function<() -> int> = {
+    k := 3;
+    return std::function(:() -> int = k&$*);
+}
+mfn: type == std::move_only_function<() -> int>;
+p2: () -> mfn = {
+    k := 4;
+    f := mfn(:() -> int = k&$*);
+    return f;
+}
+q: () -> std::function<() -> std::size_t> = {
+    s: std::string = "abc";
+    i := s.find('b');
+    return :() -> std::size_t = i$;
+}
+r2: (inout v: std::vector<int>) -> std::function<() -> int> = {
+    it := v.begin();
+    return :() -> int = it$*;
+}
+s2: () -> std::function<() -> int> = {
+    k := 5;
+    return :std::function<() -> int> = :() -> int = k&$*;
+}
+t2: () -> std::function<(x: int) -> int> = {
+    k := 6;
+    f := :std::function<(x: int) -> int> = :(x: int) -> int = k&$* + x;
+    return f;
+}
+local: () = {
+    k := 3;
+    f: std::function<() -> int> = ();
+    f = :() -> int = k&$*;
+    std::cout << f() << "\n";
+}
+main: () = { local(); }

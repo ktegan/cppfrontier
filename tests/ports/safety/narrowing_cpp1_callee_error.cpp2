@@ -1,0 +1,15 @@
+// Source: safety/common.md "narrowing": a literal passed to a Cpp1 function
+// must fit its parameter, as for a Cpp2 one.
+// errors-from: clang
+// expect-error: (13,17): error: '300' does not fit in parameter 1, of type u8 (0 to 255)
+// expect-error: (14,14): error: '-1' is negative, so passing it to parameter 1, of unsigned type std::size_t, narrows
+#include <vector>
+
+main: () = {
+    v: std::vector<u8> = ();
+    v.push_back(200);
+    v.push_back(unchecked_narrow<u8>(300));
+    v.resize(4);
+    v.push_back(300);
+    v.resize(-1);
+}

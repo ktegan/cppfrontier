@@ -1,0 +1,171 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: an LRU cache type template with a nested @struct,
+// std::list splicing and a std::unordered_map of dependent iterators (the
+// 'type' marker in a template argument), a member function template taking a
+// forward factory, a memoizing type template with operator(), a constexpr
+// table from an '==' function, and std::views pipelines of function
+// expressions, one capturing a local. Upstream: rejects the 'type' marker in
+// a template argument.
+#include <iostream>
+#include <list>
+#include <unordered_map>
+#include <ranges>
+#include <string>
+#include <vector>
+#include <optional>
+#include <functional>
+#include <algorithm>
+#include <numeric>
+#include <array>
+
+lru_cache: <K: type, V: type, Hash: type = std::hash<K>> type = {
+    entry: @struct type = {
+        key: K;
+        value: V;
+    }
+    order: std::list<entry> = ();
+    index: std::unordered_map<K, type std::list<entry>::iterator, Hash> = ();
+    cap: std::size_t;
+    public hits: int = 0;
+    public misses: int = 0;
+
+    operator=: (out this, capacity: std::size_t)
+        pre(capacity > 0u)
+    = {
+        cap = capacity;
+    }
+
+    get: (inout this, key: K) -> std::optional<V> = {
+        it := index.find(key);
+        if it == index.end() {
+            misses++;
+            return ();
+        }
+        hits++;
+        order.splice(order.begin(), order, it*.second);
+        return it*.second*.value;
+    }
+
+    put: (inout this, key: K, value: V) = {
+        it := index.find(key);
+        if it != index.end() {
+            it*.second*.value = value;
+            order.splice(order.begin(), order, it*.second);
+            return;
+        }
+        if order.size() == cap {
+            _ = index.erase(order.back().key);
+            order.pop_back();
+        }
+        order.push_front(:entry = (key, value));
+        index[key] = order.begin();
+    }
+
+    get_or: <F: type> (inout this, key: K, forward make: F) -> V = {
+        cached := get(key);
+        if cached { return cached*; }
+        v: V = make(key);
+        put(key, v);
+        return v;
+    }
+
+    keys: (this) -> std::vector<K> = {
+        out: std::vector<K> = ();
+        for order do (e) { out.push_back(e.key); }
+        return out;
+    }
+
+    size: (this) -> std::size_t = order.size();
+}
+
+// A memoized function built on the cache.
+memo: <R: type, A: type> type = {
+    f: std::function<R(A)>;
+    public cache: lru_cache<A, R>;
+
+    operator=: (out this, fn: std::function<R(A)>, capacity: std::size_t) = {
+        f = fn;
+        cache = (capacity);
+    }
+
+    operator(): (inout this, a: A) -> R = cache.get_or(a, f);
+}
+
+squares_table: () -> std::array<int, 8> == {
+    t: std::array<int, 8> = ();
+    (copy i := 0) while i < 8 next i++ {
+        t[i] = i * i;
+    }
+    return t;
+}
+
+collatz_len: (copy n: i64) -> int = {
+    steps := 0;
+    while n != 1 next steps++ {
+        if n % 2 == 0 { n /= 2; }
+        else { n = 3 * n + 1; }
+    }
+    return steps;
+}
+
+join: <R: type> (forward r: R, sep: std::string) -> std::string = {
+    out: std::string = ();
+    first := true;
+    for r do (x) {
+        if !first { out += sep; }
+        first = false;
+        out += std::to_string(x);
+    }
+    return out;
+}
+
+main: () -> int = {
+    c: lru_cache<std::string, int> = (3);
+    c.put("a", 1);
+    c.put("b", 2);
+    c.put("c", 3);
+    _ = c.get("a");
+    c.put("d", 4);
+    std::cout << "keys:";
+    for c.keys() do (k) { std::cout << " " << k; }
+    std::cout << "\n";
+    std::cout << "b present: " << c.get("b").has_value() << ", a = " << c.get("a").value_or(-1) << "\n";
+    computed := 0;
+    v := c.get_or("zz", :(k: std::string) -> int = {
+        computed&$*++;
+        return unchecked_narrow<int>(k.ssize()) * 100;
+    });
+    v2 := c.get_or("zz", :(_: std::string) -> int = -1;);
+    std::cout << "get_or: " << v << " " << v2 << " computed " << computed << ", hits " << c.hits << ", misses " << c.misses << "\n";
+
+    lengths: memo<int, i64> = (:(n: i64) -> int = collatz_len(n);, 16);
+    total := 0;
+    (copy n: i64 = 1) while n <= 30 next n++ {
+        total += lengths(n);
+    }
+    total += lengths(27);
+    std::cout << "collatz total " << total << ", len(27) " << lengths(27) << ", cache hits " << lengths.cache.hits << "\n";
+
+    static_assert(squares_table()[7] == 49);
+    table :== squares_table();
+    std::cout << "squares: " << join(table, ",") << "\n";
+
+    evens := table | std::views::filter(:(x: int) -> bool = x % 2 == 0;)
+                   | std::views::transform(:(x: int) -> int = x / 2;);
+    std::cout << "even halves: " << join(evens, " ") << "\n";
+
+    offset := 10;
+    shifted := std::views::iota(0, 5) | std::views::transform(:(i: int) -> int = i + offset$;);
+    std::cout << "shifted: " << join(shifted, " ") << "\n";
+
+    words: std::vector<std::string> = ("pear", "fig", "banana", "kiwi", "apple");
+    std::ranges::sort(words, :(a: std::string, b: std::string) -> bool = {
+        if a.size() != b.size() { return a.size() < b.size(); }
+        return a < b;
+    });
+    for words do (w) { std::cout << w << " "; }
+    std::cout << "\n";
+    lens := words | std::views::transform(:(w: std::string) -> std::size_t = w.size(););
+    std::cout << "sum of lengths " << std::accumulate(lens.begin(), lens.end(), 0u) << "\n";
+    return 0;
+}

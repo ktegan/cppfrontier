@@ -1,0 +1,13 @@
+(1 + (2 * 3)) => 7.000
+x = 4 => 4.000
+y = ((x * (x - 1)) / 2) => 6.000
+((-y) + (max(1, x, 3) % 3)) => -5.000
+(sum(1, 2, 3, 4) + sqrt(16)) => 14.000
+scaled(x) => 40.000
+error: unknown variable z
+error: unexpected token '*' at 4
+error: unexpected character '$' at 2
+error: expected ')' at 6
+error: unknown function nope
+x = 4
+y = 6

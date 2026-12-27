@@ -1,0 +1,21 @@
+// A statement keyword or a Cpp1 reference '&' where a declaration's type
+// begins is reported as in a type argument, in every scope.
+// expect-error: (9,4): error: 'for' is a keyword, not a type
+// expect-error: (10,4): error: '&' before a type is a Cpp1 reference; Cpp2 types have no references - use a passing style such as 'inout' instead
+// expect-error: (12,8): error: 'while' is a keyword, not a type
+// expect-error: (15,8): error: 'for' is a keyword, not a type
+// expect-error: (16,8): error: '&' before a type is a Cpp1 reference; Cpp2 types have no references - use a passing style such as 'inout' instead
+// expect-error: (17,8): error: 'return' is a keyword, not a type
+x: for = 0;
+y: &int = x;
+T: type = {
+    m: while = 0;
+}
+main: () = {
+    a: for = 0;
+    b: &int = ();
+    c: return = 1;
+    outer: while true {
+        break outer;
+    }
+}

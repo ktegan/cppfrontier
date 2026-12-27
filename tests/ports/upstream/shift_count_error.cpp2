@@ -1,0 +1,11 @@
+// cppfrontier: rejects a shift by the width of the left operand or more.
+// upstream: translates it, and the shift is undefined behavior.
+// errors-from: clang
+// expect-error: 'x << 32' shifts a 32-bit value by its width or more
+// upstream-failure: shift exponent 32 is too large
+#include <iostream>
+
+main: () = {
+    x: int = 1;
+    std::cout << (x << 32) << "\n";
+}

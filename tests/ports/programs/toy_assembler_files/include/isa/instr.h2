@@ -1,0 +1,55 @@
+// Instructions and their operands.
+#include "isa/opcode.h2"
+#include <cstdint>
+#include <string>
+#include <vector>
+
+isa: namespace = {
+
+register_count: int == 8;
+
+operand: @union type = {
+    reg: int;
+    imm: i64;
+    label: std::string;
+}
+
+make_reg: (r: int) -> operand = {
+    o: operand = ();
+    o.set_reg(r);
+    return o;
+}
+
+make_imm: (v: i64) -> operand = {
+    o: operand = ();
+    o.set_imm(v);
+    return o;
+}
+
+operand_text: (a: operand) -> std::string = {
+    if a.is_reg() { return "r(a.reg())$"; }
+    if a.is_imm() { return "(a.imm())$"; }
+    if a.is_label() { return a.label(); }
+    return "?";
+}
+
+instr: @struct type = {
+    op: opcode = opcode::halt;
+    args: std::vector<operand> = ();
+    line: int = 0;
+}
+
+disassemble: (i: instr) -> std::string = {
+    text: std::string = i.op.to_string();
+    sep := " ";
+    for i.args do (a) {
+        text += sep;
+        text += operand_text(a);
+        sep = ", ";
+    }
+    return text;
+}
+
+program: type == std::vector<instr>;
+
+}

@@ -1,0 +1,118 @@
+// Source: written for cppfrontier as a multi-file program, split over two
+// `.h2` headers in a subdirectory, found through an include directory
+// (`-I`), one including the other. Reads request log records "path=...
+// user=... ms=...", caches per-path summaries in an LRU, and reports.
+// Exercises: a class template LRU of entries owned by unique_ptr in a
+// std::unordered_map keyed by views of the entries' own keys, raw prev/next
+// pointers to a sentinel, a `move` value parameter, a std::variant result
+// moved out with std::get, records of string_views into the log text, a
+// Cpp1 helper returning a view, and a view kept past a copy of the string
+// it views.
+// flags: -I log_cache_files
+#include "lru.h2"
+#include <iostream>
+#include <map>
+#include <numeric>
+#include <variant>
+
+summary: @struct type = {
+    hits: int = 0;
+    total_ms: int = 0;
+    users: std::vector<std::string> = ();
+}
+
+record: @struct type = {
+    path: std::string_view = ();
+    user: std::string_view = ();
+    ms: int = 0;
+}
+
+bad_line: @struct type = {
+    number: int = 0;
+    reason: std::string = ();
+}
+
+parse_record: (line: std::string_view, number: int) -> std::variant<record, bad_line> = {
+    r: record = ();
+    seen := 0;
+    for txt::split(line, ' ') do (part) {
+        if part.empty() { continue; }
+        f := txt::field(part);
+        if !f { return :bad_line = (number, "no '=' in '(std::string(part))$'"); }
+        if f*.name == "path" { r.path = f*.value; seen++; }
+        else if f*.name == "user" { r.user = f*.value; seen++; }
+        else if f*.name == "ms" {
+            r.ms = 0;
+            for f*.value do (c) {
+                if c < '0' || c > '9' { return :bad_line = (number, "bad ms"); }
+                r.ms = r.ms * 10 + (c - '0');
+            }
+            seen++;
+        }
+    }
+    if seen != 3 { return :bad_line = (number, "missing field"); }
+    return r;
+}
+
+ingest: (inout c: cache::lru<summary>, r: record) = {
+    key := std::string(cpp1_basename(r.path));
+    s := c.get(key);
+    if s {
+        s*.hits++;
+        s*.total_ms += r.ms;
+        if std::ranges::find(s*.users, r.user) == s*.users.end() { s*.users.emplace_back(r.user); }
+        return;
+    }
+    fresh: summary = (1, r.ms, ());
+    fresh.users.emplace_back(r.user);
+    c.put(key, move fresh);
+}
+
+main: () -> int = {
+    log: std::string = R"(path=/a/index.html user=ann ms=12
+path=/a/about.html user=bob ms=30
+path=/b/index.html user=ann ms=8
+path=/a/index.html user=cy ms=20
+oops
+path=/c/img.png user=bob ms=x1
+path=/c/img.png user=bob ms=5
+path=/d/x.css user=dee ms=2
+path=/a/about.html user=ann ms=10
+path=/e/y.js ms=1
+path=/e/y.js user=eve ms=3)";
+    c: cache::lru<summary> = (3);
+    errors: std::vector<bad_line> = ();
+    n := 1;
+    records: std::vector<record> = ();
+    for txt::split(log, '\n') do (line) {
+        r := parse_record(line, n);
+        if std::holds_alternative<bad_line>(r) {
+            errors.push_back(std::get<bad_line>(move r));
+        } else {
+            records.push_back(std::get<record>(r));
+        }
+        n++;
+    }
+    for records do (r) { ingest(c, r); }
+    for c.keys() do (k) {
+        s := c.get(k);
+        users := std::accumulate(s*.users.begin(), s*.users.end(), std::string(),
+            :(acc: std::string, u: std::string) -> std::string = { if acc.empty() { return u; } return acc + "," + u; });
+        std::cout << k << ": hits=" << s*.hits << " avg=" << s*.total_ms / s*.hits << "ms users=" << users << "\n";
+    }
+    for c.evictions do (e) { std::cout << "evicted " << e << "\n"; }
+    for errors do (e) { std::cout << "line " << e.number << ": " << e.reason << "\n"; }
+
+    // A view returned from a header function into a local string.
+    greeting: std::string = "hello there world";
+    w := txt::first_word(greeting);
+    owned := greeting;
+    std::cout << "first word: " << w << " of " << owned.size() << "\n";
+
+    // Cpp1 holder struct built from a local string.
+    kv: std::string = "colour=blue";
+    f := txt::field(kv);
+    sink := kv;
+    if f { std::cout << f*.name << " is " << f*.value << " (" << sink << ")\n"; }
+    return 0;
+}

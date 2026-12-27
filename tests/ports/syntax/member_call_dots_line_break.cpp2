@@ -1,0 +1,14 @@
+// Source: common.md "Member access": `x..f()` calls the member `f` without
+// UFCS. A chain of calls may break its line before `..`, as before `.`; a
+// line break is not a space that makes `..` a range.
+S: @struct type = {
+    public v: int = 4;
+    get: (this) -> int = v;
+    me: (this) -> S = this;
+}
+main: () = {
+    s: S = ();
+    std::cout << s
+        ..me()
+        ..get() << "\n";
+}

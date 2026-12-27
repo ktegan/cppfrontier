@@ -1,0 +1,43 @@
+// A literal returned from a function with a declared integer result type,
+// passed to a parameter of one, or a parameter's default argument, is
+// checked as an assignment `x = 300` is (narrowing-assignment): Cpp1's
+// conversion would change a value the type cannot hold. An argument is
+// checked when the call binds only to a function declared here, of any
+// form: a member function, a constructor or a function expression, also
+// as the object of a UFCS call, `(301).g()`; a call
+// of Cpp1 code, as `v.push_back(300)`, is left to the Cpp1 compiler.
+// Upstream truncates each of these silently.
+// errors-from: clang
+// expect-error: '300' does not fit in the result, of type u8 (0 to 255) - write 'unchecked_narrow<u8>(300)' to return the truncated value
+// expect-error: '-1' is negative, so returning it as the result, of unsigned type std::size_t, narrows
+// expect-error: '2.5' is floating-point, so returning it as the result, of integer type int, narrows
+// expect-error: '300' does not fit in parameter x, of type u8 (0 to 255) - write 'unchecked_narrow<u8>(300)' to pass the truncated value
+// expect-error: '-1' does not fit in parameter x, of type u8 (0 to 255)
+// expect-error: '200' does not fit in parameter y, of type i8 (-128 to 127)
+// expect-error: '256' does not fit in parameter z, of type u8 (0 to 255)
+// expect-error: '400' does not fit in the result, of type u8 (0 to 255)
+// expect-error: '500' does not fit in parameter q, of type u8 (0 to 255)
+// expect-error: '70000' does not fit in parameter d, of type u16 (0 to 65535)
+// expect-error: '301' does not fit in parameter x, of type u8 (0 to 255)
+f: () -> u8 = { return 300; }
+size: () -> std::size_t = -1;
+truncated: () -> int = { return 2.5; }
+g: (x: u8) -> int = x;
+h: (d: u16 = 70000) -> int = d;
+S: type = {
+    m: (this, y: i8) -> int = y;
+    operator=: (out this, z: u8) = { }
+}
+main: () = {
+    _ = g(300);
+    _ = g((-1));
+    _ = (301).g();
+    s: S = (u8(1));
+    _ = s.m(200);
+    _ = S(256);
+    l := :(q: u8) -> u8 = { return 400; };
+    _ = l(500);
+    v: std::vector<u8> = ();
+    v.push_back(255);
+    _ = g(255) + h();
+}

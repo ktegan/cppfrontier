@@ -1,0 +1,15 @@
+// Source: a function expression argument whose body's ';' ends a line, at
+// namespace scope. The ';' leaves the call's '(' open, so the declaration
+// continues on the next line, which begins with ',' or ')'; the Cpp1 line
+// after it stays Cpp1.
+apply: (f, v: int) -> int = f(v);
+x: int = apply(:(a: int) -> int = a * 2;
+
+    // a comment
+    , 21);
+int cpp1_value = 5;
+y: std::array<int, 2> = (apply(:(a: int) -> int = a + 1;
+    , 1), 3);
+z: int = std::invoke(:() -> int = 7;
+);
+main: () = { std::cout << x << " " << cpp1_value << " " << y[0] << y[1] << " " << z << "\n"; }

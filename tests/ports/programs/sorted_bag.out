@@ -1,0 +1,4 @@
+{1 1 2 4 5 5 6 9} size 8, ones 2, front 1
+{1 1 1 2 3 4 5 6 8 9} evens {2 4 6 8}
+{fig pear kiwi apple banana}, 4-letter: 2, other int
+first two: 1 1

@@ -1,0 +1,9 @@
+// Source: cppfront declarations.md (`_` names an unnamed object). An object
+// whose own name is spelled as the Cpp1 name of an unnamed object at its
+// position, `auto_5_1` on line 5 column 1, keeps that name; only an object
+// named `_` is named after its file.
+auto_5_1: int = 5;
+ns: namespace = {
+    auto_7_5: int = 7;
+}
+main: () = { std::cout << auto_5_1 << ns::auto_7_5 << "\n"; }

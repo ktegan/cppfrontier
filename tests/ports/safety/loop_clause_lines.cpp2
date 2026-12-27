@@ -1,0 +1,32 @@
+// Source: the #line mapping that runtime checks report in loop conditions and
+// next clauses on lines of their own: each `z(__LINE__, n)` is on source line n.
+failures: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+main: () = {
+    (copy i := 0)
+    while i < 2
+        && z(__LINE__, 11) == 0
+    next i += 1 + z(__LINE__,
+                    12)
+    {
+        _ = z(__LINE__, 15);
+    }
+    (copy j := 0)
+    while j < 1 next j += 1 + z(__LINE__, 18) {
+        _ = z(__LINE__, 19);
+    }
+    (copy k := 0)
+    do {
+        _ = z(__LINE__, 23);
+    } next k += 1 + z(__LINE__, 24)
+      while k < 2 && z(__LINE__, 25) == 0;
+    for (1, 2)
+    next _ = z(__LINE__, 27)
+    do (e) {
+        _ = e + z(__LINE__, 29);
+    }
+    std::cout << "failures: " << failures << "\n";
+}

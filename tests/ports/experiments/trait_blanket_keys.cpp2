@@ -1,0 +1,20 @@
+// Experiment trait: implementations of a generic trait whose arguments and associated
+// type come from those of the type.
+// flags: -experiment=trait
+Default: @trait type = { make: () -> Self; }
+Default_int: @impl<Default, int> type = { make: () -> int = 7; }
+Default_vec: @impl<Default, std::vector<T>> <T: Default> type = { make: () -> std::vector<T> = :std::vector<T> = (T::make(), T::make()); }
+Get: @trait <K> type = { Out: type; get: (this, k: K) -> std::optional<Out>; }
+Get_map: @impl<Get<K>, std::map<K, V>> <K, V> type = { Out: type == V;
+   get: (m: std::map<K, V>, k: K) -> std::optional<V> = { i := m.find(k); if i == m.end() { return (); } return i*.second; } }
+Get_vec: @impl<Get<i64>, std::vector<T>> <T> type = { Out: type == T;
+   get: (m: std::vector<T>, k: i64) -> std::optional<T> = { if 0 <= k < m.ssize() { return m[k]; } return (); } }
+or: <K, C: Get<K>> (c: C, k: K, o: C::Out) -> C::Out = c.get(k).value_or(o);
+gen: <T: Default> () -> T = T::make();
+main: () = {
+    v := gen<std::vector<std::vector<int>>>();
+    std::cout << v.size() << v[0][1];
+    m: std::map<std::string, int> = ();
+    m["a"] = 5;
+    std::cout << or(m, std::string("a"), 1) << or(m, std::string("b"), 1) << m.get(std::string("a")).value() << or(v[0], 1 as i64, 3) << or(v[0], 9 as i64, 3) << "\n";
+}

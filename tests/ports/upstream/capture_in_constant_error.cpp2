@@ -1,0 +1,12 @@
+// cppfrontier: rejects a capture in a template argument, since a capture is not a constant.
+// upstream: emits it, which does not compile.
+// expect-error: 'n$' is a copy that the function expression holds, not a constant
+// upstream-cpp1-error: is not a constant expression
+#include <array>
+#include <iostream>
+
+main: () = {
+    n: int = 2;
+    f := :() = { a: std::array<int, n$> = (1, 2); std::cout << a[0] << "\n"; };
+    f();
+}

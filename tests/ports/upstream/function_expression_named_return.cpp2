@@ -1,0 +1,10 @@
+// cppfrontier: a function expression may have one named return value, as a function
+//   may.
+// upstream: supports no named return there.
+// upstream-error: an unnamed function at expression scope currently cannot return multiple values
+#include <iostream>
+
+main: () = {
+    f := :(x: int) -> (r: int) = { r = x + 1; };
+    std::cout << f(1) << "\n";
+}

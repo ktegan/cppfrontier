@@ -1,0 +1,27 @@
+// cppfrontier: an inspect alternative may destructure the value it matched,
+// name it, list patterns and have a guard.
+// upstream: an alternative is one type or value.
+// upstream-error: expected = at start of inspect alternative body
+#include <iostream>
+#include <string>
+#include <utility>
+#include <variant>
+
+V: type == std::variant<int, char, std::string>;
+
+describe: (v: V) -> std::string = {
+    return inspect v -> std::string {
+        is int as n if n < 0 = "negative";
+        is int | char = "scalar";
+        is _ = "text";
+    };
+}
+
+sum: (p: std::pair<int, int>) -> int = {
+    return inspect p -> int { is (a, b) = a + b; };
+}
+
+main: () = {
+    std::cout << describe(V(-1)) << " " << describe(V(1)) << " " << describe(V(std::string("s")))
+              << " " << sum(std::pair(1, 2)) << "\n";
+}

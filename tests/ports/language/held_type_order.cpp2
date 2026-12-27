@@ -1,0 +1,25 @@
+// Source: hello-world.md "Order-independent by default": a type moves ahead of
+// an earlier user only with the types it holds whole. Here the alias A names
+// J, which holds D whole, and D names A, so D cannot move ahead of A; J then
+// stays where it is, and D moves ahead of J instead.
+main: () = {
+    j: J = ();
+    j.d.set_arr(std::make_shared<A>(2));
+    j.e.items.push_back(std::make_shared<J>());
+    std::cout << j.d.arr()*.size() << " " << j.e.items.size() << "\n";
+}
+N: namespace = {
+    Many: <T> type == std::vector<std::shared_ptr<T>>;
+}
+A: type == std::vector<J>;
+J: type = {
+    public d: D = ();
+    public e: N::E = ();
+}
+N: namespace = {
+    E: type = { public items: Many<J> = (); }
+}
+D: @union type = {
+    num: double;
+    arr: std::shared_ptr<A>;
+}

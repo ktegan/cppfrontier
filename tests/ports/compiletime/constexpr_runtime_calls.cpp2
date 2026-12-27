@@ -1,0 +1,19 @@
+// Source: functions.md `==` (a compile-time function) and "-> _" (a deduced
+// result type): a constexpr function or member that calls a function whose
+// result type is deduced and that is not constexpr, declared before or after
+// it, is called at run time only, so it is defined after that function.
+h: () -> _ = { return 5; }
+g: () -> int == h() + later();
+u: type = {
+    m: () -> int == h() + 1;
+    t: <T> (x: T) -> int == x + later();
+}
+N: namespace = {
+    w: (x: int) -> int == x * later();
+}
+later: () -> _ = { return 2; }
+k :== 3;
+static_assert(k == 3);
+main: () = {
+    std::cout << g() << " " << u::m() << " " << u::t(1) << " " << N::w(4) << "\n";
+}

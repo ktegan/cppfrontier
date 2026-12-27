@@ -1,0 +1,22 @@
+// Source: expressions.md "is" and "as": the operand of `is` or `as` is a
+// type unless parenthesized, so `x is (k)$` compares with the captured value
+// of `k`, also of a member `(p).n$`, in a postcondition, as an inspect's
+// subject `inspect (k)$` and alternative `is (k)$`; `is`, `as` and `inspect`
+// are not called.
+// Upstream: the same.
+P: type = { public n: int = 3; }
+unchanged: (inout x: int) post(x is (x)$, "changed") = { x = x * 1; }
+main: () = {
+    k := 7;
+    p: P = ();
+    v: std::variant<int, std::string> = 7;
+    is_k := :(x: int) -> bool = x is (k)$;
+    is_n := :(x: int) -> bool = x is (p).n$;
+    v_is_k := :() -> bool = v$ is (k)$;
+    named := :() -> std::string = { return inspect (k)$ -> std::string { is 7 = "seven"; is _ = "other"; }; };
+    which := :(x: int) -> std::string = { return inspect x -> std::string { is (k)$ = "k"; is _ = "other"; }; };
+    std::cout << is_k(7) << is_k(3) << is_n(3) << v_is_k() << " " << named() << " " << which(7) << which(1) << "\n";
+    a := 5;
+    unchanged(a);
+    std::cout << a << "\n";
+}

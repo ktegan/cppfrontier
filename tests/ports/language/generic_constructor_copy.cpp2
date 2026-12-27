@@ -1,0 +1,43 @@
+// Source: types.md "operator=": `(out this, that)` copies. A converting
+// constructor or assignment from `_`, or from a pack of `_` given one
+// argument, takes no value of its own type or of a type derived from it, so
+// it does not take over the copy of a non-const lvalue or a derived object.
+Y: type = {
+    public n: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { n = that.n; std::cout << "copy\n"; }
+    operator=: (out this, forward x: _) = { n = 7; std::cout << "generic\n"; }
+}
+D: type = {
+    this: Y = ();
+    operator=: (out this) = { }
+}
+Z: <T> type = {
+    public t: T = ();
+    operator=: (out this) = { }
+    operator=: (out this, that) = { t = that.t; std::cout << "Z copy\n"; }
+    operator=: (out this, forward x: _) = { t = 7; std::cout << "Z generic\n"; }
+}
+P: <T> type = {
+    public n: int = 0;
+    operator=: (out this, forward args...: _) = { n = sizeof...(args); std::cout << "P pack\n"; }
+    operator=: (out this, that) = { n = that.n; std::cout << "P copy\n"; }
+}
+main: () = {
+    y: Y = ();
+    z: Y = y;
+    z = y;
+    z = 5;
+    a: Z<int> = ();
+    b: Z<int> = a;
+    std::cout << y.n << z.n << a.t << b.t << "\n";
+    d: D = ();
+    e: Y = d;
+    e = d;
+    std::cout << e.n << "\n";
+    p: P<int> = (1, 2);
+    q: P<int> = p;
+    q = p;
+    r: P<int> = (q);
+    std::cout << p.n << q.n << r.n << "\n";
+}

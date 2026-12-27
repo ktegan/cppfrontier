@@ -1,0 +1,43 @@
+// Source: LANGUAGE.md "Initialization": one value `x: T = v` or `x: T = (v)`
+// initializes a Cpp1 type only where Cpp1 accepts `T x = v;`, in each place that
+// has an initializer or is assigned one for the first time. A type written in
+// Cpp2, and a type that the value names, `T(v)`, call an explicit constructor.
+// errors-from: clang
+// expect-error: (22,17): error: '=' does not make a 'std::vector<int>' from one 'int', as in Cpp1 - write '(v,)' for a list of one element, or 'std::vector<int>(v)' to call a constructor
+// expect-error: (24,5): error: '=' does not make a 'std::chrono::seconds' from one 'int', as in Cpp1 - write 'std::chrono::seconds(v)' to call an explicit constructor or conversion
+// expect-error: (27,44): error: '=' does not make a 'std::vector<int>' from one 'int'
+// expect-error: (31,5): error: '=' does not make a 'std::vector<std::string>' from one 'int'
+// expect-error: (32,5): error: '=' does not make a 'std::string' from one 'std::string_view'
+// expect-error: (33,5): error: '=' does not make a 'std::lock_guard<std::mutex>' from one 'std::mutex'
+// expect-error: (34,5): error: '=' does not make a 'point' from one 'int'
+// expect-error: (35,5): error: '=' does not make a 'color' from one 'int'
+// expect-error: (36,11): error: '=' does not make a 'std::chrono::seconds' from one 'int'
+#include <chrono>
+#include <mutex>
+#include <vector>
+struct point { int x; int y; };
+enum class color { red };
+own: type = { public n: int; operator=: (out this, x: int) = { n = x; } }
+
+default_value: (v: std::vector<int> = (5)) = { _ = v; }
+member: type = {
+    public delay: std::chrono::seconds = 2;
+    operator=: (out this) = { }
+}
+returned: (n: int) -> std::vector<int> = { return (n); }
+main: () = {
+    view: std::string_view = "ab";
+    m: std::mutex = ();
+    a: std::vector<std::string> = 5;
+    b: std::string = view;
+    c: std::lock_guard<std::mutex> = (m);
+    d: point = 1;
+    e: color = 0;
+    f := (:std::chrono::seconds = 3).count();
+    ok1 := std::vector<std::string>(5);
+    ok2: std::string = std::string(view);
+    ok3: own = 5;
+    ok4: std::vector<int> = (5,);
+    ok5: std::optional<int> = 5;
+    ok6: std::string = "ab";
+}

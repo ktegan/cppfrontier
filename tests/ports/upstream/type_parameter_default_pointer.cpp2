@@ -1,0 +1,10 @@
+// cppfrontier: prints 1. The default of a type parameter is a type, so `*int` is a
+//   pointer type.
+// upstream: reads the `*` as a prefix dereference, which it rejects.
+// upstream-error: prefix '*ptr' dereference is not valid Cpp2
+#include <iostream>
+#include <type_traits>
+
+is_pointer: <T: type = *int> () -> bool = std::is_pointer_v<T>;
+
+main: () = { std::cout << is_pointer() << "\n"; }

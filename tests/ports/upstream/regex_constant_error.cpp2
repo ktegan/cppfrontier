@@ -1,0 +1,6 @@
+// cppfrontier: rejects a regular expression declared with `==`.
+// upstream: emits a constant without an initializer.
+// expect-error: a regular expression 'regex' cannot be a compile-time constant
+// upstream-cpp1-error: has no initializer
+S: @regex type = { regex: == "a"; }
+main: () = { }

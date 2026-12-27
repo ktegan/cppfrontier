@@ -1,0 +1,10 @@
+// cppfrontier: prints 3. A `*` between an operand and `!` multiplies.
+// upstream: reads a postfix `*`, a dereference, and rejects what follows.
+// upstream-error: invalid statement encountered inside a compound-statement
+#include <iostream>
+
+main: () = {
+    a := 3;
+    b := false;
+    std::cout << a * !b << "\n";
+}

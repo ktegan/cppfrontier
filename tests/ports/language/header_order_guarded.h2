@@ -1,0 +1,7 @@
+// A header with its own guard around Cpp2 code.
+#ifndef HEADER_ORDER_GUARDED
+#define HEADER_ORDER_GUARDED
+#include <string>
+greeting: () -> std::string = prefix() + "world";
+prefix: () -> std::string = "hello ";
+#endif

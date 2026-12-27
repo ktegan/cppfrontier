@@ -1,0 +1,97 @@
+// Source: metafunctions.md @autodiff ("adds for each function and member
+// function a differentiated version") and notes/autodiff_status.md (member
+// values, member functions, function calls, in forward and reverse mode): an
+// @autodiff type at file scope is differentiated as one in a namespace, so its
+// data members get a `box_d` type and the file-scope function it calls a
+// derivative. A call of a member function on `this` without arguments, such as
+// `area()`, depends on the members' derivatives. A type without data members
+// gets an empty `plain_d` type for its member functions' `this` derivative.
+// Reverse mode differentiates member functions and objects of a type with a
+// `T_b` type of member adjoints. The derivatives are checked against central
+// finite differences. Upstream cppfront cannot find the members or the
+// function at file scope, and names a `point_b` it does not generate.
+#include <cmath>
+#include <iostream>
+
+helper: (x: double) -> (r: double) = { r = x * sin(x); }
+
+box: @autodiff type = {
+    public a: double = 2.0;
+    public b: double = 0.5;
+    area: (this) -> (r: double) = { r = a * b; }
+    vol: (this, x: double) -> (r: double) = { r = area() * x + a * helper(x); }
+}
+
+plain: @autodiff type = {
+    sq: (this, x: double) -> (r: double) = { r = x * x; }
+}
+
+point: type = {
+    public a: double = 1.5;
+    scale: (this, s: double) -> (r: double) = { r = s * a * s; }
+}
+
+rev: @autodiff<"reverse"> type = {
+    public a: double = 2.0;
+    branch: (this, x: double) -> (r: double) = {
+        r = x;
+        if x > a { r = r * a; } else { r = r * r + x; }
+    }
+    local: (x: double) -> (r: double) = { p: point = (); r = p.scale(x) * x; }
+    param: (p: point, x: double) -> (r: double) = { r = p.scale(x) + helper(x); }
+}
+
+close: (a: double, b: double) -> bool = std::abs(a - b) < 1e-5;
+
+main: () = {
+    h := 1e-6;
+    x := 1.2;
+    s: box = ();
+    da: box_d = ();
+    da.a_d = 1.0;
+    db: box_d = ();
+    db.b_d = 1.0;
+    dx: box_d = ();
+    sa: box = ();
+    sa.a = s.a + h;
+    ma: box = ();
+    ma.a = s.a - h;
+    sb: box = ();
+    sb.b = s.b + h;
+    mb: box = ();
+    mb.b = s.b - h;
+    std::cout << "box d/dx " << close(s.vol_d(dx, x, 1.0).r_d, (s.vol(x + h) - s.vol(x - h)) / (2.0 * h))
+              << ", d/da " << close(s.vol_d(da, x, 0.0).r_d, (sa.vol(x) - ma.vol(x)) / (2.0 * h))
+              << ", d/db " << close(s.vol_d(db, x, 0.0).r_d, (sb.vol(x) - mb.vol(x)) / (2.0 * h)) << "\n";
+    p: plain = ();
+    dp: plain_d = ();
+    std::cout << "plain " << p.sq_d(dp, x, 1.0).r_d << "\n";
+
+    r: rev = ();
+    ra: rev = ();
+    ra.a = r.a + h;
+    rm: rev = ();
+    rm.a = r.a - h;
+    for (1.0, 2.5) do (y) {
+        r_b: rev_b = ();
+        y_b := 0.0;
+        res_b := 1.0;
+        _ = r.branch_b(r_b, y, y_b, res_b);
+        _ = res_b;
+        std::cout << "rev branch " << y << ": d/dy " << close(y_b, (r.branch(y + h) - r.branch(y - h)) / (2.0 * h))
+                  << ", d/da " << close(r_b.a_b, (ra.branch(y) - rm.branch(y)) / (2.0 * h)) << "\n";
+    }
+    x_b := 0.0;
+    res_b := 1.0;
+    _ = rev::local_b(x, x_b, res_b);
+    _ = res_b;
+    std::cout << "rev local " << close(x_b, (rev::local(x + h) - rev::local(x - h)) / (2.0 * h)) << "\n";
+    q: point = ();
+    q_b: point_b = ();
+    x_b = 0.0;
+    res_b = 1.0;
+    _ = rev::param_b(q, q_b, x, x_b, res_b);
+    _ = res_b;
+    std::cout << "rev param " << close(x_b, (rev::param(q, x + h) - rev::param(q, x - h)) / (2.0 * h))
+              << ", d/da " << close(q_b.a_b, x * x) << "\n";
+}

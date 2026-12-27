@@ -1,0 +1,11 @@
+// A header read through a cycle from an `#include` after its includer's
+// first code line (`a.h2` includes `b.h2`, which includes `a.h2`) may use
+// what `a.h2` declares after that `#include`: whether a use compiles is
+// left to the Cpp1 compiler. Here `holder` holds `item` whole, so `item` is
+// defined before the `#include` and `b.h2` constructs one.
+#include <iostream>
+#include "header_cycle_after_code_files/a.h2"
+main: () = {
+    i: n::item = ();
+    std::cout << n::fresh() << " " << n::value_at(i&) << "\n";
+}

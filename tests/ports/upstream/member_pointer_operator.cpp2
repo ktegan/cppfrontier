@@ -1,0 +1,13 @@
+// cppfrontier: a type may declare `operator->*`, which is called by name.
+// upstream: does not read the name.
+// upstream-error: invalid statement encountered inside a compound-statement (at 'operator->')
+#include <iostream>
+
+pointer: type = {
+    operator->*: (this, n: int) -> int = n + 1;
+}
+
+main: () = {
+    p: pointer = ();
+    std::cout << p.operator->*(2) << "\n";
+}

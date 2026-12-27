@@ -1,0 +1,30 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=": same-sign
+// comparisons, `as` conversions, `.ssize()`, suffixed literals and the
+// unchecked_cmp_* opt-outs keep compiling; the opt-outs compare
+// as Cpp1 does, converting -1 to a large unsigned value. An unsigned type
+// narrower than `int` promotes to `int`, so `u8` and `u16` compare with
+// values of either signedness, as do `char8_t` and `char16_t`; `wchar_t`
+// compares with `int`.
+#include <iostream>
+#include <vector>
+
+main: () = {
+    x: i32 = -1;
+    y: u32 = 43;
+    v: std::vector<int> = (1, 2, 3);
+    i: int = 2;
+    std::cout << (x < 42) << (y > 0u) << (y >= 43u) << "\n";
+    std::cout << (i < v.ssize()) << (x < y as i32) << (unchecked_narrow<u32>(x) > y) << "\n";
+    std::cout << (0 <= i < 3) << (v.size() > 2u >= 1u) << "\n";
+    std::cout << unchecked_cmp_less(x, y) << unchecked_cmp_less_eq(y, x)
+              << unchecked_cmp_greater(y, x) << unchecked_cmp_greater_eq(x, y) << "\n";
+    std::cout << (x == -1) << (i != 0) << "\n";
+    a: u8 = 200;
+    b: u16 = 60000;
+    std::cout << (a < x) << (a == i) << (b > x) << (x != b) << (a > 0) << (a <= -1)
+              << (a <= v.size()) << "\n";
+    c8: char8_t = u8'a';
+    c16: char16_t = u'a';
+    w: wchar_t = L'a';
+    std::cout << (c8 == i) << (c16 < x) << (w == x) << (w > i) << "\n";
+}

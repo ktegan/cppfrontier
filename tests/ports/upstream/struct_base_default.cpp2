@@ -1,0 +1,14 @@
+// cppfrontier: prints 41. A `@struct` constructor sets a base from its initializer
+//   `()`.
+// upstream: writes the initializer as `B{ () }`.
+// upstream-cpp1-error: expected primary-expression before
+#include <iostream>
+B: type = {
+    public n: int = 4;
+    operator=: (out this) = { }
+}
+S: @struct type = { this: B = (); x: int = 1; }
+main: () = {
+    s: S = ();
+    std::cout << s.n << s.x << "\n";
+}

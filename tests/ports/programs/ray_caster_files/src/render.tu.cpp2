@@ -1,0 +1,40 @@
+// Casts one ray per character cell and shades the hit with a light.
+#include "rt/scene.h2"
+
+palette: std::string_view == " .:-=+*#%@";
+
+shade: (brightness: double) -> char = {
+    level := cpp2::unchecked_narrow<int>(rt::clamp01(brightness) * (palette.ssize() - 1.0) + 0.5);
+    return palette[level];
+}
+
+render: (inout s: rt::scene, width: int, height: int) -> std::string = {
+    eye: rt::vec3 = (0.0, 0.0, 0.0);
+    to_light := rt::unit(s.light);
+    out: std::string = ();
+    for 0 ..< height do (row) {
+        for 0 ..< width do (col) {
+            u := rt::lerp(-1.6, 1.6, (col + 0.5) / width);
+            v := rt::lerp(1.0, -1.0, (row + 0.5) / height);
+            r: rt::ray = (eye, rt::unit(rt::vec3(u, v, -1.5)));
+            hit := s.closest(r);
+            if !hit {
+                out += ' ';
+                continue;
+            }
+            h := hit*;
+            m := s.materials[h.material];
+            base := rt::reflectance(m, h.point);
+            if std::holds_alternative<rt::emissive>(m) {
+                out += shade(base);
+                continue;
+            }
+            lambert := std::max(0.0, rt::dot(h.normal, to_light));
+            shadow_ray: rt::ray = (h.point + h.normal * 1e-4, to_light);
+            if s.closest(shadow_ray) { lambert *= 0.3; }
+            out += shade(base * (0.15 + 0.85 * lambert));
+        }
+        out += '\n';
+    }
+    return out;
+}

@@ -1,0 +1,31 @@
+== arith ==
+42 -8 3 -6
+true true false
+calls: 0
+== functions ==
+3628800 610 21
+true true false
+calls: 2014
+== strings ==
+hello, cpp2! 12
+1+2=3 9 n1
+tabtline
+calls: 5
+== type error ==
+2
+error at line 4: condition needs a bool, not int
+calls: 0
+== deep ==
+0
+error at line 2: recursion too deep in down
+calls: 352
+== syntax ==
+error at line 2: expected '=' but found '4'
+calls: 0
+== zero ==
+3 0
+error at line 4: division by zero
+calls: 2
+int:1 bool:true string:three 
+all ints: true false
+sum: 10 0

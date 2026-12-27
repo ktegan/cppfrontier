@@ -1,0 +1,18 @@
+// cppfrontier: an operator in a type without a `this` parameter is a friend defined
+//   in the type, so in a type template it takes `amount<T>`.
+// upstream: defines it after the type, where `amount` names the template without
+//   its arguments.
+// upstream-cpp1-error: must have an argument of class or enumerated type
+#include <iostream>
+
+amount: <T> type = {
+    public n: T = 2;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    operator+: (a: amount, b: amount) -> T = a.n + b.n;
+}
+
+main: () = {
+    a: amount<int> = ();
+    std::cout << a + a << "\n";
+}

@@ -1,0 +1,11 @@
+// cppfrontier: rejects a named return value declared as a pack.
+// upstream: prints 1. It drops the `...` and returns one `int`.
+// expect-error: named return value 'xs' cannot be a pack
+// upstream-output: 1
+#include <iostream>
+
+f: () -> (xs...: int) = { xs = 1; }
+
+main: () = {
+    std::cout << f() << "\n";
+}

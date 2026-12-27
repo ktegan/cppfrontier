@@ -1,0 +1,25 @@
+// Source: types.md "operator<=>". A memberwise `operator<=>` or `operator==`
+// whose parameter names the type, also in a template (`o: Z`, `o: W<T>`) or
+// through an alias, takes `const Z&` as Cpp1's defaulted comparison requires,
+// not `cpp2::impl::in<Z>`, which is dependent in a template.
+Z: <T> type = {
+    public x: T = ();
+    operator=: (implicit out this, v: T) = { x = v; }
+    operator<=>: (this, o: Z) -> std::strong_ordering;
+}
+W: <T> type = {
+    public x: T = ();
+    Self: type == W<T>;
+    operator=: (implicit out this, v: T) = { x = v; }
+    operator==: (this, o: Self) -> bool;
+}
+P: @copyable type = {
+    public x: int = 0;
+    operator=: (implicit out this, v: int) = { x = v; }
+    operator<=>: (this, o: P) -> std::strong_ordering;
+}
+main: () = {
+    std::cout << (Z<int>(1) == Z<int>(1)) << (Z<int>(1) < Z<int>(2)) << (Z<int>(3) < Z<int>(2)) << "\n";
+    std::cout << (W<long>(1) == W<long>(1)) << (W<long>(1) != W<long>(1)) << "\n";
+    std::cout << (P(1) <= P(1)) << (P(2) == P(1)) << "\n";
+}

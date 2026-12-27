@@ -1,0 +1,15 @@
+processed 8 jobs, 51 words
+job 1: 9 words, longest 'quick'
+job 2: 11 words, longest 'thousand'
+job 3: 6 words, longest 'not'
+job 4: 6 words, longest 'glitters'
+job 5: 6 words, longest 'brevity'
+job 6: 6 words, longest 'catches'
+job 7: 4 words, longest 'fortune'
+job 8: 3 words, longest 'knowledge'
+push after close accepted: 0
+barrier sums: 100 101 102 103
+stopped at 1000
+parallel sum 479853 serial 479853
+hello from a thread
+max 1012

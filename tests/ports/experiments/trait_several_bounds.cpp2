@@ -1,0 +1,15 @@
+// Experiment trait: a template parameter bounded by several instances of a
+// generic trait, whose functions the arguments select.
+// flags: -experiment=trait
+From: @trait <T> type = { from: (x: T) -> Self; }
+Into: @trait <T> type = { into: (this) -> T; }
+M: @struct @impl<From<int>> @impl<From<double>> @impl<Into<int>> type = {
+    s: std::string = "";
+    from: (x: int) -> M = M("i(x)$");
+    from: (x: double) -> M = M("d(x)$");
+    into: (this) -> int = 1;
+}
+Md: @impl<Into<double>, M> type = { into: (_: M) -> double = 2.5; }
+both: <T: From<int>> () -> std::string requires From<T, double> = T::from(1).s + T::from(2.5).s + T::from<int>(3).s;
+conv: <T: Into<int>> (x: T) -> std::string requires Into<T, double> = "(x.into<int>())$ (x.into<double>())$";
+main: () = { std::cout << both<M>() << conv(M()) << "\n"; }

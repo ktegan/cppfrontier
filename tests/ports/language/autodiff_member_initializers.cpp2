@@ -1,0 +1,37 @@
+// Source: docs/UPSTREAM_AUDIT.md (`@autodiff` types): data members whose
+// initializers are expressions, of literals, a call and another member. The
+// derivative and the adjoint of each member start at zero, as do those of
+// the members an initializer reads. Upstream cppfront asserts that the
+// initializer generates no statements.
+#include <cmath>
+#include <iostream>
+
+fw: @autodiff type = {
+    public a: double = 1.0;
+    public b: double = 2.0 * 3.0;
+    public c: double = std::sqrt(4.0) + a;
+    f: (this, x: double) -> (r: double) = { r = a * b * c * x; }
+}
+
+rv: @autodiff<"reverse"> type = {
+    public a: double = 1.0 + 0.5;
+    public b: double = a * 2.0;
+    f: (this, x: double) -> (r: double) = { r = a * b * x; }
+}
+
+main: () = {
+    p: fw = ();
+    p_d: fw_d = ();
+    std::cout << "fw " << p_d.a_d << " " << p_d.b_d << " " << p_d.c_d << "\n";
+    p_d.b_d = 1.0;
+    r := p.f_d(p_d, 2.0, 0.0);
+    std::cout << "fw " << r.r << " " << r.r_d << "\n";
+    q: rv = ();
+    q_b: rv_b = ();
+    std::cout << "rv " << q_b.a_b << " " << q_b.b_b << "\n";
+    x_b := 0.0;
+    r_b := 1.0;
+    v := q.f_b(q_b, 2.0, x_b, r_b);
+    _ = r_b;
+    std::cout << "rv " << v << " " << q_b.a_b << " " << q_b.b_b << " " << x_b << "\n";
+}

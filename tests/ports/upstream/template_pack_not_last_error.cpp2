@@ -1,0 +1,8 @@
+// cppfrontier: rejects a template parameter pack before the last parameter of a type
+//   template.
+// upstream: emits it, and Cpp1 rejects it.
+// expect-error: template parameter pack 'Ts' must be the last template parameter
+// upstream-cpp1-error: must be at the end of the template parameter list
+X: <Ts...: type, T> type = { }
+
+main: () = { }

@@ -1,0 +1,22 @@
+// Source: safety.md "Integer mixed-sign <, <=, >, and >=", types.md
+// comparison chains and LANGUAGE.md "Comparisons": a fold over a comparison
+// compares the bool result of one comparison with the next element, which is
+// no comparison chain and which cpp2::impl::cmp_* would reject but cannot
+// check in a fold. Upstream emits
+// `cmp_less(xs,...)`, which does not compile, and `(xs == ...)`, which Clang
+// rejects.
+// expect-error: a fold over '<' compares the bool result of one comparison
+// expect-error: a fold over '>=' compares the bool result of one comparison
+// expect-error: a fold over '<=' compares the bool result of one comparison
+// expect-error: a fold over '==' compares the bool result of one comparison
+// expect-error: a fold over '!=' compares the bool result of one comparison
+ascending: <Ts...: type> (xs...: Ts) -> bool = (xs < ...);
+descending: <Ts...: type> (xs...: Ts) -> bool = (... >= xs);
+bounded: <Ts...: type> (xs...: Ts) -> bool = (0 <= ... <= xs);
+same: <Ts...: type> (xs...: Ts) -> bool = (xs == ...);
+differ: <Ts...: type> (xs...: Ts) -> bool = (true != ... != xs);
+small: <Ts...: type> (xs...: Ts) -> bool = (... && (xs < 10));
+
+main: () = {
+    std::cout << ascending(1, 2, 3) << descending(3, 2, 1) << bounded(1, 2) << same(1, 1) << differ(1, 2) << small(1, 2) << "\n";
+}

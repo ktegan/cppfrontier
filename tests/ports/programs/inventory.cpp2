@@ -1,0 +1,159 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a mixed Cpp1/Cpp2 inventory: macros used by Cpp2
+// code, a Cpp2 type derived from a Cpp1 base with a virtual override, a Cpp1
+// class template used by Cpp2 functions, a Cpp1 function using Cpp2 types
+// after their declarations, a forward return through a member call, a
+// precondition with a message, an inout range loop and pointer captures in
+// function expressions passed to a generic copy parameter. Upstream: same
+// output.
+#include <algorithm>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <numeric>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#define INV_VERSION "1.2"
+#define SQUARE(x) ((x) * (x))
+
+// A Cpp1 base type that Cpp2 code derives from and uses.
+struct named {
+    std::string name;
+    explicit named(std::string n) : name(std::move(n)) {}
+    virtual ~named() = default;
+    virtual std::string describe() const { return "named " + name; }
+};
+
+template <typename T>
+struct stats {
+    T lo{}, hi{}, sum{};
+    int count = 0;
+    void add(T v) {
+        if (count == 0 || v < lo) lo = v;
+        if (count == 0 || v > hi) hi = v;
+        sum += v;
+        ++count;
+    }
+};
+
+inv: namespace = {
+
+item: type = {
+    this: named;
+    public price: i64 = 0;     // cents
+    public quantity: int = 0;
+    public tags: std::vector<std::string> = ();
+
+    operator=: (out this, n: std::string, p: i64, q: int) = {
+        named = (n);
+        price = p;
+        quantity = q;
+    }
+    operator=: (out this, that) = {}
+
+    describe: (override this) -> std::string = {
+        return "(name)$ x(quantity)$ @ (cents(price))$";
+    }
+
+    value: (this) -> i64 = price * quantity;
+}
+
+cents: (v: i64) -> std::string = {
+    s: std::ostringstream = ();
+    s << (v / 100) << "." << std::setw(2) << std::setfill('0') << (v % 100);
+    return s.str();
+}
+
+warehouse: type = {
+    items: std::vector<item> = ();
+    by_tag: std::map<std::string, std::vector<int>> = ();
+
+    add: (inout this, it: item) -> forward item = {
+        items.push_back(it);
+        idx := cpp2::unchecked_narrow<int>(items.ssize() - 1);
+        for it.tags do (t) { by_tag[t].push_back(idx); }
+        return items.back();
+    }
+
+    tagged: (this, tag: std::string) -> std::vector<std::string> = {
+        result: std::vector<std::string> = ();
+        if by_tag.find(tag) == by_tag.end() { return result; }
+        for by_tag.at(tag) do (i) { result.push_back(items[i].name); }
+        return result;
+    }
+
+    total: (this) -> i64 =
+        std::accumulate(items.begin(), items.end(), i64(0),
+                        :(acc: i64, it: item) -> i64 = acc + it.value());
+
+    price_stats: (this) -> stats<i64> = {
+        s: stats<i64> = ();
+        for items do (it) { s.add(it.price); }
+        return s;
+    }
+
+    restock: (inout this, threshold: int, amount: int) -> int
+        pre(amount > 0, "restock by a positive amount")
+    = {
+        n := 0;
+        for items do (inout it) {
+            if it.quantity < threshold {
+                it.quantity += amount;
+                n++;
+            }
+        }
+        return n;
+    }
+
+    each: (this, copy f) = { for items do (it) { f(it); } }
+
+    size: (this) -> int = cpp2::unchecked_narrow<int>(items.ssize());
+}
+
+}
+
+// A Cpp1 function using Cpp2 types.
+std::string summary(const inv::warehouse& w) {
+    std::ostringstream out;
+    out << w.size() << " items worth " << inv::cents(w.total());
+    return out.str();
+}
+
+print_named: (n: named) = std::cout << "  " << n.describe() << "\n";
+
+main: () -> int = {
+    std::cout << "inventory v" << INV_VERSION << "\n";
+    w: inv::warehouse = ();
+    a: inv::item = ("bolt", 25, 400);
+    a.tags = ("metal", "small");
+    b: inv::item = ("plank", 899, 12);
+    b.tags.push_back("wood");
+    c: inv::item = ("hinge", 349, 3);
+    c.tags = ("metal",);
+    w.add(a).quantity -= 10;
+    _ = w.add(b);
+    _ = w.add(c);
+
+    w.each(:(it: inv::item) = print_named(it));
+    std::cout << summary(w) << "\n";
+
+    for w.tagged("metal") do (n) { std::cout << "metal: " << n << "\n"; }
+    std::cout << "wood count " << w.tagged("wood").size() << ", glass count "
+              << w.tagged("glass").size() << "\n";
+
+    s := w.price_stats();
+    std::cout << "prices " << inv::cents(s.lo) << " .. " << inv::cents(s.hi)
+              << " mean " << inv::cents(s.sum / s.count) << "\n";
+
+    std::cout << "restocked " << w.restock(10, 20) << "\n";
+    w.each(:(it: inv::item) = print_named(it));
+    std::cout << summary(w) << ", square " << SQUARE(w.size()) << "\n";
+
+    sorted: std::vector<inv::item> = ();
+    w.each(:(it: inv::item) = sorted&$*.push_back(it));
+    std::ranges::sort(sorted, :(x: inv::item, y: inv::item) -> bool = x.value() > y.value());
+    for sorted do (it) { std::cout << it.name << " " << inv::cents(it.value()) << "\n"; }
+    return 0;
+}

@@ -1,0 +1,18 @@
+// cppfrontier: prints 2. The assignment generated from the constructor sets the member
+//   that it skips to its default initializer.
+// upstream: prints 9. The generated assignment leaves the member as it is.
+// upstream-output: 9
+#include <iostream>
+
+X: type = {
+    public x: int = 2;
+    y: int;
+    operator=: (out this, a: int) = { x = _; y = a; }
+}
+
+main: () = {
+    a: X = (1);
+    a.x = 9;
+    a = 3;
+    std::cout << a.x << "\n";
+}

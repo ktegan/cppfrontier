@@ -1,0 +1,10 @@
+// cppfrontier: prints 9 6. `r *= x` is differentiated as `r = r * (x)`.
+// upstream: prints 3 1. It drops the operator, which leaves `r = x`.
+// upstream-output: 3 1
+#include <iostream>
+ns: namespace = {
+ad: @autodiff type = {
+    f: (x: double) -> (r: double) = { r = x; r *= x; }
+}
+}
+main: () = { r := ns::ad::f_d(3.0, 1.0); std::cout << r.r << " " << r.r_d << "\n"; }

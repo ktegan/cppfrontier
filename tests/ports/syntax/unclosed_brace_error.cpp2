@@ -1,0 +1,8 @@
+// A '{' that no '}' closes is reported at the outermost one, by its line.
+// expect-error: (5,12): error: expected '}' to close the '{' on line 5
+
+f: () = { }
+main: () = {
+    x := 1;
+    if x > 0 {
+        x = 2;

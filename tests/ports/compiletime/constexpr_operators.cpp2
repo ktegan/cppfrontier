@@ -1,0 +1,36 @@
+// Source: cppreference "constexpr specifier": literal types with constexpr
+// operators, used in constant expressions.
+// Exercises: `==` member operators returning their own type, defined in the
+// type so a constant after it can evaluate them; `==` non-member operators
+// that a constant before or after them uses through the operator token alone,
+// as `*`, `==` and `!=`; and a Cpp1 `static_assert` evaluating them. Upstream
+// declares `@struct` members' types non-literal, so none compile there.
+#include <array>
+#include <iostream>
+
+early: v2 == v2(1, 2) * 3;
+same: bool == v2(1, 1) == v2(1, 1);
+differ: bool == v2(1, 1) != v2(2, 1);
+
+v2: @struct type = {
+    public x: int = 0;
+    public y: int = 0;
+    operator+: (this, o: v2) -> v2 == (x + o.x, y + o.y);
+    operator-: (this) -> v2 == (-x, -y);
+    operator[]: (this, i: int) -> int == { if i == 0 { return x; } return y; }
+}
+
+operator*: (a: v2, k: int) -> v2 == (a.x * k, a.y * k);
+operator==: (a: v2, b: v2) -> bool == a.x == b.x && a.y == b.y;
+
+sum: v2 == v2(1, 2) + v2(3, 4);
+late: v2 == sum * 2;
+static_assert(sum[1] == 6);
+static_assert((-sum)[0] == -4);
+static_assert(late == v2(8, 12));
+
+main: () = {
+    std::cout << early.x << early.y << " " << same << differ << " " << sum.x << sum.y << " " << late[0] << late[1] << "\n";
+    cells: std::array<int, (sum * 2)[0]> = ();
+    std::cout << cells.size() << "\n";
+}

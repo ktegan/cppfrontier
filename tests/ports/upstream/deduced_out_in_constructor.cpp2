@@ -1,0 +1,17 @@
+// cppfrontier: a constructor's first statement may initialize an `out` parameter of
+//   deduced type.
+// upstream: assigns to `y` in a member initializer, ahead of its own declaration of
+//   `y`.
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+
+number: type = {
+    public a: int;
+    operator=: (out this, out y) = { y = 5; a = y; }
+}
+
+main: () = {
+    y: int;
+    n: number = (out y);
+    std::cout << n.a << y << "\n";
+}

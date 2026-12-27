@@ -1,0 +1,10 @@
+// cppfrontier: a template argument list may end with a comma, as other lists may.
+// upstream: requires an argument after it.
+// upstream-error: expected a template argument after ','
+#include <iostream>
+#include <vector>
+
+main: () = {
+    v: std::vector<int,> = (1, 2);
+    std::cout << v.size() << "\n";
+}

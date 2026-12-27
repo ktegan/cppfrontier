@@ -1,0 +1,7 @@
+// cppfrontier: rejects a value outside the underlying type.
+// upstream: prints 1. It truncates 300 to 44.
+// expect-error: the value is outside the range of u8
+// upstream-output: 1
+#include <iostream>
+E: @enum<u8> type = { a := 300; }
+main: () = { std::cout << (E::a.get_raw_value() == 44) << "\n"; }

@@ -1,0 +1,34 @@
+// Source: written for cppfrontier (metamorphic: named locals turned into
+// statement parameters). A loop or statement parameter whose type is a
+// function pointer is declared as a function's parameter is: `copy` by value
+// with the name inside the declarator, `in` through `cpp2::impl::in`, and the
+// other passing styles as one type name, `std::type_identity_t<T>&`. In a
+// function template, the function type's `in` parameter of a template
+// parameter's type is `T const&`, as in a local's or a parameter's type.
+inc: (x: int) -> int = x + 1;
+twice: (x: int) -> int = x * 2;
+twice_t: <T> (x: T) -> T = x * 2;
+id: <T> (y: T) -> T = y;
+call: <T> (x: T, f: *(y: T) -> T = id<T>&) -> T = {
+    (copy g: *(y: T) -> T = f) {
+        std::cout << g(x) << " ";
+        g = twice_t<T>&;
+        std::cout << g(x) << " ";
+    }
+    v: std::vector<*(y: T) -> T> = (f, twice_t<T>&);
+    for v do (h: *(y: T) -> T) { std::cout << h(x) << " "; }
+    for v do (copy h: *(y: T) -> T) { std::cout << h(x) << " "; }
+    return f(x);
+}
+
+main: () = {
+    q: *(x: int) -> int = inc&;
+    v: std::vector<*(x: int) -> int> = (inc&, twice&);
+    for v do (copy g: *(x: int) -> int) { std::cout << g(2) << " "; }
+    for v do (inout g: *(x: int) -> int) { g = twice&; }
+    for v do (g: *(x: int) -> int) { std::cout << g(3) << " "; }
+    (copy p: *(x: int) -> int = inc&) { std::cout << p(10) << " "; }
+    (inout r: *(x: int) -> int = q) { r = twice&; }
+    std::cout << q(4) << "\n";
+    std::cout << call(3) << "\n";
+}

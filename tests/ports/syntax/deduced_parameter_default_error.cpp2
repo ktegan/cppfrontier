@@ -1,0 +1,10 @@
+// Source: declarations.md: `x := value` declares a parameter of deduced type
+// with a default, which is an expression checked as any other, as with a
+// declared type, `x: int = value`.
+// expect-error: (7,14): error: unexpected text '1' after an expression - is an operator or ';' missing?
+// expect-error: (8,20): error: '+' is not part of an expression - is an operand missing?
+// expect-error: (9,16): error: unexpected text '2' after an expression - is an operator or ';' missing?
+f: (x := int 1) -> int = x;
+g: (y: int, z := y + ) -> int = z;
+h: (w: int = 1 2) -> int = w;
+main: () = { }

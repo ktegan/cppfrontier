@@ -1,0 +1,7 @@
+// cppfrontier: rejects `throw()`, which has no value to throw.
+// upstream: emits `throw ()`, which does not compile.
+// expect-error: 'throw()' has no value
+// upstream-cpp1-error: expected primary-expression before
+main: () = {
+    throw();
+}

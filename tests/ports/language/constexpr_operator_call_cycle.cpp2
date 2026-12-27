@@ -1,0 +1,12 @@
+// Source: LANGUAGE.md namespace-scope objects: constexpr functions a constant
+// names move ahead of it with their definitions. A `*` may call `operator*`,
+// so `operator*`, `mul` and `helper` name each other in a cycle, and each
+// still moves ahead of `k`.
+N: namespace = {
+    V: @struct type = { n: int = 2; }
+    k: int == V() * V();
+    mul: (a: V, b: V) -> int == helper(a) * b.n;
+    helper: (a: V) -> int == a.n + 1;
+    operator*: (a: V, b: V) -> int == mul(a, b);
+}
+main: () = { std::cout << N::k << "\n"; }

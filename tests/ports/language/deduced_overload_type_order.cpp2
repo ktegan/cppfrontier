@@ -1,0 +1,31 @@
+// Source: functions.md: overloads are told apart by their parameters, and
+// an expression body deduces the result type. A call waits only for the
+// overloads its arguments may initialize, and of those for the one that
+// takes each argument's exact type: `eval(n.inner)` of a `Num` needs only
+// `eval: (n: Num)`, and `show(1)` only `show: (x: int)`, so neither forms a
+// cycle with the overload that calls it. A call that may select another
+// overload, `fmt(unchecked_narrow<int>(x))`, is what a cycle loses first.
+// Upstream: compiles only `fmt`, written in an order that works there.
+#include <iostream>
+#include <string>
+Num: type = { public v: int = 0; }
+Neg: type = { public inner: Num = (); }
+Pair: type = { public a: Neg = (); public b: Num = (); }
+eval: (p: Pair) -> _ = eval(p.a) + eval(p.b);
+eval: (n: Neg) -> _ = -eval(n.inner);
+eval: (n: Num) -> _ = n.v;
+show: (x: int) -> _ = x + 1;
+show: (s: std::string) -> _ = count(s);
+count: (s: std::string) -> _ = show(1) + s.ssize();
+twice: (x: int) -> int == x * 2;
+twice: (x: double) -> double == x * 2.0 + k;
+k: double == twice(3);
+fmt: (x: int) -> _ = std::to_string(x);
+fmt: (x: double) -> _ = fmt(unchecked_narrow<int>(x)) + ".";
+fmt: (x: bool) -> _ = { if x { return fmt(1); } return fmt(0.5); }
+main: () = {
+    p: Pair = ();
+    p.a.inner.v = 1;
+    p.b.v = 3;
+    std::cout << eval(p) << " " << show("ab") << " " << twice(1.5) << " " << fmt(true) << "\n";
+}

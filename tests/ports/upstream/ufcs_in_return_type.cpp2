@@ -1,0 +1,8 @@
+// cppfrontier: prints 2. A UFCS call in a declaration's signature calls one function
+//   object, so the declaration and the definition name the same type.
+// upstream: emits a lambda in each, which makes them two templates.
+// upstream-cpp1-error: is ambiguous
+#include <iostream>
+#include <vector>
+size_of: <T: type> (v: T) -> decltype(v.size()) = v.size();
+main: () = { v: std::vector<int> = (1, 2); std::cout << size_of(v) << "\n"; }

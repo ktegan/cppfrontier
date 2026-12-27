@@ -1,0 +1,34 @@
+// Experiment trait: arguments that name the implementing type, a type that
+// implements the trait in turn, a pointer, a nested template and values.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+Into: @trait <T> type = { into: (this) -> T; }
+Self: @struct @impl<Into<Self>> type = { v: int = 1; into: (this) -> Self = this; }
+A: @struct @impl<Into<B>> type = { v: int = 2; into: (this) -> B = B(v); }
+B: @struct @impl<Into<A>> type = { v: int = 3; into: (this) -> A = A(v); }
+Ptr: @struct @impl<Into<*const int>> type = { v: int = 6; into: (this) -> *const int = v&; }
+Vec: @struct @impl<Into<std::vector<std::pair<int, A>>>> type = {
+    into: (this) -> std::vector<std::pair<int, A>> = { r: std::vector<std::pair<int, A>> = (); _ = r.emplace_back(1, A(8)); return r; }
+}
+Tag: @trait <C: char, N: int> type = { tag: (this) -> int = N; }
+Tagged: @struct @impl<Tag<'x', 2 + 3>> type = { z: int = 0; }
+Two: @trait <K, V> type = { two: (this, k: K) -> V; }
+T: @impl<Two<int, std::string>, bool> type = { two: (_: bool, _: int) -> std::string = "is"; }
+T2: @impl<Two<int, double>, bool> type = { two: (_: bool, _: int) -> double = 1.5; }
+t: <W: Tag<'x', 5>> (w: W) -> int = w.tag();
+main: () = {
+    s: Self = ();
+    std::cout << s.into().v << A().into().into().v << Ptr().into()* << Vec().into()[0].second.v << "\n";
+    std::cout << t(Tagged()) << Tagged().tag() << "\n";
+    b := true;
+    std::cout << b.two<int, std::string>(3) << b.two<int, double>(4) << "\n";
+    if b is Two<int, double> { std::cout << "yes"; }
+    if b is Two<int, int> { std::cout << "no"; }
+    std::cout << "\n";
+}

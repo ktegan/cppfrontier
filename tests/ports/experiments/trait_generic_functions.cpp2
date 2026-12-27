@@ -1,0 +1,68 @@
+// Experiment trait: functions of generic traits with 'inout' and forwarded
+// types, and a trait with several parameters.
+// flags: -experiment=trait
+#include <array>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+Index: @trait <K> type = {
+    Out: std::copyable;
+    look: (this, k: K) -> forward Out;
+    slot: (inout this, k: K) -> forward Out;
+    bump: (inout this, k: K, copy by: Out) = { slot(k) = by; }
+}
+Store: @impl<Index<std::string>, std::map<std::string, int>> type = {
+    Out: type == int;
+    look: (m: std::map<std::string, int>, k: std::string) -> forward const int = m.find(k)*.second;
+    slot: (inout m: std::map<std::string, int>, k: std::string) -> forward int = m[k];
+}
+get: <M: Index<std::string>> (m: M) -> M::Out = m.look("a");
+Fold: @trait <T, R> type = {
+    step: (inout this, x: T);
+    done: (this) -> R;
+    run: (inout this, xs: std::vector<T>) -> R = {
+        for xs do (x) step(x);
+        return done();
+    }
+}
+Sum: @struct @impl<Fold<int, long>> type = {
+    total: long = 0;
+    step: (inout this, x: int) = { total += x; }
+    done: (this) -> long = total;
+}
+Joiner: @struct @impl<Fold<std::string, std::string>> type = {
+    s: std::string = "";
+    step: (inout this, x: std::string) = { s += x; }
+    done: (this) -> std::string = s;
+}
+fold: <T, R, F: Fold<T, R>> (copy f: F, xs: std::vector<T>) -> R = { r := f.run(xs); _ = f; return r; }
+Visitor: @trait <P> type = { visit: (inout this, p: *P, f: *(_: P) -> int) -> int; }
+V: @struct @impl<Visitor<int>> type = {
+    n: int = 0;
+    visit: (inout this, p: *int, f: *(_: int) -> int) -> int = { n += f(p*); return n; }
+}
+Fixed: @trait <N: std::size_t, T: type> type = {
+    fill: (this) -> std::array<T, N>;
+    count: (this) -> std::size_t = N;
+}
+F: @struct @impl<Fixed<3, int>> type = {
+    fill: (this) -> std::array<int, 3> = (1, 2, 3);
+}
+n: <Z: Fixed<3, int>> (z: Z) -> std::size_t = z.count() + z.fill()[2] as std::size_t;
+main: () = {
+    m: std::map<std::string, int> = ();
+    m.slot("a") = 4;
+    std::cout << get(m) << " ";
+    m.bump("a", 9);
+    std::cout << m.look("a") << "\n";
+    std::cout << fold<int, long>(Sum(), :std::vector<int> = (1, 2, 3)) << fold<std::string, std::string>(Joiner(), :std::vector<std::string> = ("x", "y")) << "\n";
+    s: Sum = ();
+    std::cout << s.run(:std::vector<int> = (4, 5)) << "\n"; _ = s;
+    std::cout << n(F()) << "\n";
+    d: dyn_Fold<int, long> = Sum();
+    d.step(8);
+    std::cout << d.done() << "\n";
+}

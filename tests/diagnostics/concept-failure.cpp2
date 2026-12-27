@@ -1,0 +1,5 @@
+// expect-error: 4:5 [constraint-not-satisfied]
+twice: (x: _ is std::integral) -> _ = x * 2;
+main: () = {
+    twice(1.5);
+}

@@ -1,0 +1,41 @@
+// Source: LANGUAGE.md "Moves": a last use that copies an object whose move is
+// cheaper, or that does not call the overload a moved one would, is
+// `copied-last-use`: the program writes which it means. A trivially copyable
+// type, an object used again, a `copy x` and an element that refers to
+// another object, as std::tie gives, are not reported.
+// expect-warning: (22,10): warning: 'a' is copied at its last use - write 'move a' to move it, or 'copy a' if a copy is meant [copied-last-use]
+// expect-warning: (24,10): warning: 'b' is copied at its last use
+// expect-warning: (26,11): warning: 'c' is copied at its last use
+// expect-warning: (29,10): warning: this last use of 'd' does not call the overload that takes it moved - write 'move d' to call that one
+// expect-warning: (31,31): warning: 'e' is copied at its last use - write '(move e)$' to move it, or '(copy e)$' if a copy is meant, at each mention of the capture
+#include <iostream>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+take: <T> (copy x: T) = { _ = x; }
+look: (x: std::string) = { std::cout << "in\n"; }
+look: (move x: std::string) = { std::cout << "move\n"; _ = move x; }
+point: @struct type = { x: int = 1; }
+main: () = {
+    a: std::vector<int> = (1, 2);
+    take(a);
+    b: std::pair<std::string, int> = ("b", 1);
+    take(b);
+    c: std::tuple<int, std::string> = (1, "c");
+    c2 := c;
+    _ = c2;
+    d: std::string = "d";
+    look(d);
+    e: std::string = "e";
+    f := :() -> std::size_t = e$.size() + e$.size();
+    std::cout << f() << "\n";
+    p: point = ();
+    take(p);
+    g: std::string = "g";
+    take(copy g);
+    h: std::string = "h";
+    (r, s) := std::tie(h, g);
+    take(r);
+    std::cout << s << h << "\n";
+}

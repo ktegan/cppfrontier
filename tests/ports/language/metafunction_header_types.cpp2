@@ -1,0 +1,39 @@
+// Source: metafunctions.md, with types declared in an included `.h2` header,
+// which the metafunctions read as the file's own: a type with a data member of
+// a header type that has no copy assignment, or of a header alias of
+// `std::mutex`, gets no assignment from its converting constructor, so it
+// compiles though that assignment could not; an `@ordered` type with a member
+// of a header `@partially_ordered_value` type warns, and a `@hashable` type
+// hashes a member of a header `@hashable` type.
+#include <mutex>
+#include <unordered_set>
+#include "metafunction_header_types.h2"
+
+holder: type = {
+    public l: hm::locked = ();
+    public g: hm::guarded = ();
+    public m: hm::lock_t = ();
+    public n: int = 0;
+    operator=: (out this, k: int) = { n = k; }
+}
+
+ranked: @ordered type = {
+    public p: hm::loose = ();
+    operator=: (out this) = { }
+}
+
+entry: @hashable @value type = {
+    public k: hm::key = ();
+    public n: int = 2;
+    operator=: (out this, v: int) = { k = v; n = v; }
+}
+
+main: () = {
+    h: holder = 3;
+    std::cout << h.n << "\n";
+    s: std::unordered_set<entry> = ();
+    s.insert(entry(1));
+    s.insert(entry(1));
+    s.insert(entry(2));
+    std::cout << s.size() << "\n";
+}

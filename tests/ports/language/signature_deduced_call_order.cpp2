@@ -1,0 +1,14 @@
+// Source: functions.md "Return values" (a deduced `-> _` result type): a
+// function whose signature calls a function whose result type is deduced,
+// in a parameter's `decltype` (`use`), a `decltype` return type (`ret`) or a
+// `requires` clause (`req`), needs that function's definition, so its
+// declaration follows it rather than going ahead with the other function
+// declarations. Upstream declares them first, and its output does not
+// compile.
+make: (x: int) -> _ = std::vector<int>(3, x);
+use: (v: decltype(make(1))) -> _ = v.ssize();
+ret: () -> decltype(make(1)) = make(2);
+req: <T> (x: T) -> int requires (sizeof(make(1)) == sizeof(std::vector<int>)) = x;
+main: () = {
+    std::cout << use(make(7)) << " " << ret().ssize() << " " << req(4) << "\n";
+}

@@ -1,0 +1,9 @@
+// cppfrontier: rejects a `forward` named return value: it is a local that the body
+//   initializes, and one value is forwarded with `-> forward T`.
+// upstream: emits a function that returns it by value and does not compile.
+// Source: functions.md named return values.
+// expect-error: a named return value cannot be 'forward'
+// upstream-cpp1-error: cpp2::impl::deferred_init<int>
+g: int = 3;
+f: () -> (forward r: int) = { r = g; }
+main: () = { }

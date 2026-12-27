@@ -1,0 +1,14 @@
+pick 0
+flag 0
+flag 1
+pick 1
+pick 0
+violation: f
+flag 0
+flag 1
+pick 1
+violation: h
+pick 0
+violation: post
+pick 1
+violation: assert

@@ -1,0 +1,56 @@
+// Source: functions.md "Loops": every loop can have a `next` clause, run at
+// the end of each body execution, and `break` leaves the loop. Exercises an
+// `inspect` expression in a `next` clause, and a `break` or `continue` of a
+// range `for` with a `next` clause from inside a block, a statement
+// parameter's block, a `try` block and a handler, and an unbraced body.
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+main: () = {
+    i := 0;
+    while i < 5 next i = inspect i -> int { is 0 = 2; is _ = i + 1; } {
+        std::cout << i;
+    }
+    std::cout << "\n";
+    v: std::vector<int> = (1, 2, 3, 4, 5);
+    n := 0;
+    for v next n = inspect n -> int { is 1 = 10; is _ = n + 1; } do (x) {
+        std::cout << x << ":" << n << " ";
+    }
+    std::cout << "\n";
+
+    n = 0;
+    for v next n++ do (x) {
+        {
+            if x == 3 { break; }
+        }
+        std::cout << x;
+    }
+    std::cout << " n=" << n << "\n";
+    n = 0;
+    for v next n++ do (x) {
+        (copy y := x) {
+            if y == 4 { break; }
+        }
+        std::cout << x;
+    }
+    std::cout << " n=" << n << "\n";
+    n = 0;
+    for v next n++ do (x) {
+        try {
+            if x == 3 { break; }
+            if x == 1 { throw(std::runtime_error("one")); }
+        }
+        catch (e: std::exception) {
+            std::cout << e.what();
+            continue;
+        }
+        std::cout << x;
+    }
+    std::cout << " n=" << n << "\n";
+    n = 0;
+    for v next n++ do (x)
+        if x == 2 { break; }
+    std::cout << "n=" << n << "\n";
+}

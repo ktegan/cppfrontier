@@ -1,0 +1,16 @@
+// cppfrontier: prints 2. A result type that holds the enclosing type is defined after it.
+// upstream: defines it in the type, which is still incomplete there.
+// upstream-cpp1-error: has incomplete type
+// upstream-cpp1-error: X
+#include <iostream>
+
+X: @struct type = {
+    n: int = 1;
+    split: (this) -> (a: X, b: X) = { a = X(); b = X(); }
+}
+
+main: () = {
+    x: X = ();
+    r := x.split();
+    std::cout << (r.a.n + r.b.n) << "\n";
+}

@@ -1,0 +1,11 @@
+// cppfrontier: rejects `u == -1` for an unsigned `u`, as it rejects `u < -1`.
+// upstream: prints 1. It emits Cpp1's `==`, which converts the -1 to unsigned.
+// errors-from: clang
+// expect-error: 'u == -1' is a mixed signed/unsigned comparison
+// upstream-output: 1
+#include <iostream>
+
+main: () = {
+    u: u32 = 0xFFFF'FFFF;
+    std::cout << (u == -1) << "\n";
+}

@@ -1,0 +1,16 @@
+// cppfrontier: rejects a later change of a parameter named as a member.
+// upstream: sets the parameter, and the balance stays -5.
+// expect-error: 'balance' is the parameter here, not the member, which only the statements that begin the body set by that name - write 'this.balance' for the member, or rename the parameter
+// upstream-output: -5
+#include <iostream>
+account: type = {
+    public balance: int = 0;
+    operator=: (out this, copy balance: int) = {
+        balance = balance;
+        if balance < 0 { balance = 0; }
+    }
+}
+main: () = {
+    a: account = -5;
+    std::cout << a.balance << "\n";
+}

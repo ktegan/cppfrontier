@@ -1,0 +1,35 @@
+#include <format>
+#include <iostream>
+#include <string>
+#include <vector>
+
+Shape: @adt type = {
+    Circle: (radius: double);
+    Rect:   (width: double, height: double);
+    Empty:  ();
+}
+
+describe: (s: Shape) -> std::string = inspect s -> std::string {
+    is Shape::Circle(r) if r > 100.0 = "a huge circle";
+    is Shape::Circle(r)              = std::format("a circle of radius {}", r);
+    is Shape::Rect(w, h) if w == h   = "a square";
+    is Shape::Rect                   = "a rectangle";
+    is Shape::Empty                  = "nothing";
+};
+
+width: (s: Shape) -> double = {
+    if s is Shape::Circle(r) { return 2.0 * r; }
+    (w, _) := s as Shape::Rect else { return 0.0; }
+    return w;
+}
+
+main: () = {
+    shapes: std::vector<Shape> = (
+        Shape::Circle(2.0), Shape::Rect(3.0, 3.0), Shape::Rect(3.0, 4.0), Shape::Empty()
+    );
+    for shapes do (s) {
+        std::cout << describe(s) << ", width " << width(s) << "\n";
+    }
+}
+
+// The example of docs/highlights/pattern-matching.md, whose line numbers the messages have.

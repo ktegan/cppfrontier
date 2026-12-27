@@ -1,0 +1,21 @@
+#include <string>
+
+Shape: @trait type = {
+    area: (this) -> double;
+    name: (this) -> std::string;
+}
+
+Square: @impl<Shape> @struct type = {
+    side: double;
+    area: (this) -> double = side * side;
+}
+
+twice: <T: Shape> (shape: T) -> double = shape.aera() * 2.0;
+
+main: () = { }
+
+// The example of docs/highlights/traits.md, whose line numbers the messages have.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: static assertion failed: 'Square' does not have the function 'name' of the trait 'Shape'
+// expect-error: no 'aera' can be called as 'obj.aera(...)' or 'aera(obj, ...)', where the object is 'const Shape_archetype' and the arguments are none

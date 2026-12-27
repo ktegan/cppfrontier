@@ -1,0 +1,21 @@
+// Experiment trait: two implementations of a trait for a type are an error, even
+// where one is for that type only.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: another implementation of 'Show' for 'int' is declared, and neither goes before the other
+// expect-error: another implementation of 'Show' for 'std::vector<T>' is declared
+// expect-error: another implementation of 'Show' for 'Q' is declared
+// expect-error: no 'f' accepts these arguments: several implementations of the trait 'Show' match 'Both'
+Show: @trait type = { show: (this) -> int; }
+Mark: @trait type = { }
+Si: @impl<Show, int> type = { show: (x: int) -> int = 1; }
+Sm: @impl<Show, T> <T: Mark> type = { show: (x: T) -> int = 2; }
+Sv: @impl<Show, std::vector<T>> <T> type = { show: (x: std::vector<T>) -> int = 3; }
+Sw: @impl<Show, std::vector<T>> <T: Mark> type = { show: (x: std::vector<T>) -> int = 4; }
+Im: @impl<Mark, int> type = { }
+Q: @struct @impl<Mark> @impl<Show> type = { x: int = 0; show: (this) -> int = 5; }
+Tick: @trait type = { }
+St: @impl<Show, T> <T: Tick> type = { show: (x: T) -> int = 6; }
+Both: @struct @impl<Mark> @impl<Tick> type = { x: int = 0; }
+f: <T: Show> (x: T) = { std::cout << x.show(); }
+main: () = { f(Both()); }

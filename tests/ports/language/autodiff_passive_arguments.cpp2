@@ -1,0 +1,56 @@
+// Source: docs/UPSTREAM_AUDIT.md (`@autodiff` calls): a call of a
+// differentiated function with a passive argument, an `int` literal or an
+// `int` variable, for an active parameter passes a copy of it with a zero
+// derivative, in forward, Taylor and reverse mode; a function with a passive
+// parameter takes no derivative for it. The derivatives are checked against
+// central finite differences. Upstream cppfront omits the derivative and
+// calls the derivative with too few arguments.
+#include <cmath>
+#include <iostream>
+
+fw: @autodiff type = {
+    hq: (a: double, b: double) -> (q: double) = { q = a * b + sin(a); }
+    pw: (a: double, n: int) -> (p: double) = { p = a * n; }
+    f: (x: double, y: double) -> (r: double) = {
+        k: int = 3;
+        r = hq(x, 2) * hq(k, y) + pw(y, k);
+    }
+}
+
+tf: @autodiff<"order=2"> type = {
+    hq: (a: double, b: double) -> (q: double) = { q = a * b + sin(a); }
+    f: (x: double) -> (r: double) = { r = hq(x, 2) * hq(3, x); }
+}
+
+rv: @autodiff<"reverse"> type = {
+    hq: (a: double, b: double) -> (q: double) = { q = a * b + sin(a); }
+    pw: (a: double, n: int) -> (p: double) = { p = a * n; }
+    f: (x: double, y: double) -> (r: double) = {
+        k: int = 3;
+        r = hq(x, 2) * hq(k, y) + pw(y, k);
+    }
+}
+
+main: () = {
+    h := 1e-6;
+    for (0.7, -1.3) do (x) {
+        y := 0.4;
+        fd_x := (fw::f(x + h, y) - fw::f(x - h, y)) / (2.0 * h);
+        fd_y := (fw::f(x, y + h) - fw::f(x, y - h)) / (2.0 * h);
+        std::cout << "fw " << x << ": d/dx " << (std::abs(fw::f_d(x, 1.0, y, 0.0).r_d - fd_x) < 1e-5)
+                  << ", d/dy " << (std::abs(fw::f_d(x, 0.0, y, 1.0).r_d - fd_y) < 1e-5) << "\n";
+        x_t: cpp2::taylor<double, 2> = (1.0);
+        fd_t := (tf::f(x + h) - tf::f(x - h)) / (2.0 * h);
+        fd_tt := (tf::f(x + 1e-4) - 2.0 * tf::f(x) + tf::f(x - 1e-4)) / 1e-8;
+        t := tf::f_d(x, x_t);
+        std::cout << "tf " << x << ": d/dx " << (std::abs(t.r_d[1] - fd_t) < 1e-5)
+                  << ", d2/dx2 " << (std::abs(t.r_d[2] - fd_tt) < 1e-3) << "\n";
+        x_b := 0.0;
+        y_b := 0.0;
+        r_b := 1.0;
+        _ = rv::f_b(x, x_b, y, y_b, r_b);
+        _ = r_b;
+        std::cout << "rv " << x << ": d/dx " << (std::abs(x_b - fd_x) < 1e-5)
+                  << ", d/dy " << (std::abs(y_b - fd_y) < 1e-5) << "\n";
+    }
+}

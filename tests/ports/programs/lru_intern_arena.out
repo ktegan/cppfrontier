@@ -1,0 +1,18 @@
+miss alpha
+miss beta
+miss gamma
+miss delta
+miss alpha
+miss epsilon
+miss beta
+beta now 104
+recency: beta epsilon alpha
+evicted: alpha beta gamma delta
+hits 2 misses 7
+view cache size 2, hits 1
+distinct 5 of 8: the#0 cat#1 and#2 the#0 dog#3 and#2 the#0 bird#4
+the/the share storage: 1, graveyard 1
+sums 6 46 510
+blocks 2 allocations 3
+total 562
+too big empty: 1

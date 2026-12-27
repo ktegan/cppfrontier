@@ -1,0 +1,3 @@
+// The function of the requires_message_error port.
+#include <concepts>
+area: <T> (w: T, h: T) -> T requires std::integral<T> else "area takes integers" = w * h;

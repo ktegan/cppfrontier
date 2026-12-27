@@ -1,0 +1,8 @@
+// cppfrontier: defines a function with a deduced return type ahead of a function
+//   that calls it.
+// upstream: defines the functions in source order.
+// upstream-cpp1-error: before deduction of
+#include <iostream>
+
+main: () = { std::cout << next(1) << "\n"; }
+next: (x: int) -> _ = x + 1;

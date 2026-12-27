@@ -1,0 +1,29 @@
+// Source: hello-world.md "Order-independent by default": a constexpr member
+// function that names a constant declared after its type, before the next
+// Cpp1 line or directive, is defined in its type, and the constant moves
+// ahead of the type, so an earlier type's member can evaluate it; also in
+// nested types, templates and namespaces, and when the constant names later
+// constants and constexpr functions. One that names a constant after a
+// directive is defined after the types.
+E: type = { public a: std::array<int, w::f()> = (); }
+w: type = { public f: () -> int == j * 2; }
+j: int == 3;
+N: namespace = {
+    F: type = { public a: std::array<int, v::f() + v::in::g()> = (); }
+    v: type = {
+        public f: () -> int == k * 2 + M::m;
+        in: type = { public g: () -> int == triple(k); }
+    }
+    t: <T> type = { public s: () -> int == k + sizeof(T); }
+    G: type = { public a: std::array<int, t<char>::s()> = (); }
+}
+main: () = {
+    std::cout << E().a.ssize() << " " << N::F().a.ssize() << " " << N::G().a.ssize() << " "
+              << u::f() << "\n";
+}
+N: namespace = { k: int == triple(1) + 1; }
+M: namespace = { m: int == N::k * 10; }
+triple: (x: int) -> int == x * 3;
+u: type = { public f: () -> int == six * 2; }
+#define SIX 6
+six: int == SIX;

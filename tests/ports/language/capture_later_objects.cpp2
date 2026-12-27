@@ -1,0 +1,21 @@
+// Source: function-expressions.md captures and declarations.md order
+// independence: a function expression in a default argument or a member
+// initializer may capture namespace-scope objects declared after it, which
+// are then declared before the signature or type that names them.
+#include <functional>
+#include <iostream>
+
+main: () = {
+    s: S = ();
+    std::cout << calc(1) << " " << s.f() << " " << N::g() << "\n";
+}
+S: type = {
+    public f: std::function<int()> = :() -> int = scale$ + 1;
+}
+N: namespace = {
+    g: (h: std::function<int()> = :() -> int = M::k$ * 2;) -> int = h();
+}
+calc: (x: int, f: std::function<int(int)> = :(y: int) -> int = y * scale$ + base$;) -> int = f(x);
+base: int = 3;
+scale: int = 10;
+M: namespace = { k: int = 7; }

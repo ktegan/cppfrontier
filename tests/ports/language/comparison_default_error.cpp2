@@ -1,0 +1,16 @@
+// Source: types.md "operator<=>": a comparison written without a body is
+// memberwise, as the Cpp1 `= default` is; Cpp2 has no `= default`, member,
+// template or not.
+// expect-error: (9,5): error: Cpp2 has no '= default' - an 'operator<=>' without a body is memberwise by default
+// expect-error: (10,5): error: Cpp2 has no '= default' - an 'operator==' without a body is memberwise by default
+// expect-error: (14,5): error: Cpp2 has no '= default' - an 'operator<=>' without a body is memberwise by default
+quantity: <N: int> type = {
+    public v: double = 0.0;
+    operator<=>: (this, that) -> std::partial_ordering = default;
+    operator==: (this, that) -> bool = default;
+}
+point: type = {
+    public x: int = 0;
+    operator<=>: (this, that) -> std::strong_ordering = default;
+}
+main: () = { }

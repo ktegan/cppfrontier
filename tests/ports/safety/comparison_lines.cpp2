@@ -1,0 +1,23 @@
+// Source: the lines of the operands of a comparison and of a comparison chain
+// that span lines, which their rendering through `cpp2::impl::cmp_*` keeps.
+failures: int = 0;
+z: (got: int, want: int) -> int = {
+    if got != want { std::cout << "line " << want << " reported as " << got << "\n"; failures++; }
+    return 0;
+}
+main: () = {
+    a := 1;
+    b := a <
+         z(__LINE__, 11);
+    c := a <= a <
+         a + z(__LINE__, 13) + 1;
+    d := a < 2
+         <
+         a + z(__LINE__, 16) + 3;
+    f := 0 <
+         z(__LINE__, 18) + a;
+    g := a > -1 > -2
+        > z(__LINE__, 20) - 5;
+    std::cout << b << c << d << f << g << " " << z(__LINE__, 21) << "\n";
+    std::cout << "failures: " << failures << "\n";
+}

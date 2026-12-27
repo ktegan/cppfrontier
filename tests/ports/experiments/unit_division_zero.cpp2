@@ -1,0 +1,21 @@
+// Experiment newtype (docs/EXPERIMENTS.md): a `@unit` quantity of an integer
+// type checks its divisor, a quantity or a scale, as a Cpp2 integer division
+// does: zero is a `type_safety` violation. A floating-point one is not checked.
+// flags: -experiment=newtype
+Len: @unit<i32, 1> type = { }
+Fl: @unit<double, 1> type = { }
+throw_violation: (msg: * const char, copy _: std::source_location) = {
+    throw(std::runtime_error(msg));
+}
+main: () = {
+    cpp2::type_safety.set_handler(throw_violation&);
+    a: Len = (6);
+    z: Len = (0);
+    std::cout << (a / 2).value() << " " << (a / a) << "\n";
+    k := 0;
+    try { std::cout << (a / z) << "\n"; } catch (e: std::runtime_error) { std::cout << e.what() << "\n"; }
+    try { std::cout << (a / k).value() << "\n"; } catch (e: std::runtime_error) { std::cout << e.what() << "\n"; }
+    try { a /= k; } catch (e: std::runtime_error) { std::cout << e.what() << "\n"; }
+    f: Fl = (1.0);
+    std::cout << (f / 0.0).value() << "\n";
+}

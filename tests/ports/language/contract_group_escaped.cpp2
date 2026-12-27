@@ -1,0 +1,19 @@
+// Source: contracts.md "Contract groups" and LANGUAGE.md "Names": an escaped
+// group name is the name, so `assert<__identifier__testing>` reports to the
+// predefined `cpp2::testing` where the program declares no `testing`, and to
+// the program's own object where it does.
+logger: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "own group: " << msg << "\n";
+}
+predefined: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "predefined group: " << msg << "\n";
+}
+main: () = {
+    cpp2::testing.set_handler(predefined&);
+    cpp2::type_safety.set_handler(predefined&);
+    assert<__identifier__testing>(false, "testing");
+    assert<__identifier__type_safety>(false, "type_safety before the local");
+    type_safety: cpp2::contract_group = ();
+    type_safety.set_handler(logger&);
+    assert<__identifier__type_safety>(false, "local");
+}

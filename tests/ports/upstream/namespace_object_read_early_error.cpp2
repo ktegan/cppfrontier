@@ -1,0 +1,13 @@
+// cppfrontier: rejects an initializer that reads an object declared later.
+// upstream: prints 1. It reads `b` before its initialization, while it is zero.
+// expect-error: 'b' is used before it was initialized
+// upstream-output: 1
+#include <iostream>
+
+f: () -> int = 5;
+a: int = b + 1;
+b: int = f();
+
+main: () = {
+    std::cout << a << "\n";
+}

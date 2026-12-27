@@ -1,0 +1,22 @@
+// Source: expressions.md "..< and ..=": a range's size is a `std::ptrdiff_t`,
+// so a range with more elements than it can count, `0u ..< u64max` or
+// `i64min ..< i64max`, is a bounds safety violation when it is constructed,
+// as is a floating-point range of that size. Upstream's ssize() of the
+// first is -1 and of the second overflows.
+#include <limits>
+main: () = {
+    cpp2::bounds_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+    });
+    imax: i64 = std::numeric_limits<i64>::max();
+    imin: i64 = std::numeric_limits<i64>::min();
+    umax: u64 = std::numeric_limits<u64>::max();
+    std::cout << (0 ..< imax).ssize() << " " << (-1 ..< (imax - 1)).ssize() << " " << (imin ..< -1).ssize() << "\n";
+    um: u64 = imax as u64;
+    std::cout << (0u ..< um).ssize() << " " << ((umax - um) ..< umax).ssize() << "\n";
+    _ = imin ..< imax;
+    _ = imin ..< 0;
+    _ = 0u ..< umax;
+    _ = 0u ..< (um + 1u);
+    _ = 0.0 ..< 1e300;
+}

@@ -1,0 +1,21 @@
+// Check use-after-move (docs/language/use-after-move.md): a mention after an
+// explicit move on some path, or on a loop's next iteration, is a warning; the
+// program runs. use_after_move_error.cpp2 holds one on every path. Upstream cppfront reports nothing.
+// expect-warning: (15,18): warning: t may have been moved on line 13 and is used here
+// expect-warning: (18,19): warning: u is moved inside a loop and is used moved-from on the next iteration
+#include <iostream>
+#include <string>
+take: (move s: std::string) = { t := move s; std::cout << "[(t)$]\n"; }
+
+main: (args) -> int = {
+    t: std::string = "b";
+    if args.ssize() > 1 {
+        take(move t);
+    }
+    std::cout << t << "\n";
+    u: std::string = "c";
+    for (1, 2) do (_) {
+        take(move u);
+    }
+    return 0;
+}

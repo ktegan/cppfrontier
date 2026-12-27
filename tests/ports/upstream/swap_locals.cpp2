@@ -1,0 +1,10 @@
+// cppfrontier: swaps. Neither argument is moved.
+// upstream: moves both, which `std::swap` does not take.
+// upstream-cpp1-error: no matching function for call to
+#include <iostream>
+#include <utility>
+main: () = {
+    a: int = 1;
+    b: int = 2;
+    std::swap(a, b);
+}

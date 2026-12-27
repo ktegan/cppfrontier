@@ -1,0 +1,10 @@
+19.99 USD + -5.50 USD = 14.49 USD
+      1200 JPY|
+19.99 USD x3 = 59.97 USD, negative: true
+ordered: true, equal: true
+  33.34 EUR  33.33 EUR  33.33 EUR
+total 20.00 USD
+total 3.20 EUR
+total 980 JPY
+all in USD: 30.05 USD, in JPY: 4508 JPY
+error: bad amount

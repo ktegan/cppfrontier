@@ -1,0 +1,11 @@
+// cppfrontier: prints [][bb][]. `find_all` goes on after an empty match, as Perl's
+//   //g.
+// upstream: prints []. It stops at the first empty match.
+// upstream-output: []
+#include <iostream>
+S: @regex type = { regex := R"(b*)"; }
+main: () = {
+    s: S = ();
+    s.regex.find_all(:(m) -> bool = { std::cout << "[" << m.group(0) << "]"; return true; }, "abb");
+    std::cout << "\n";
+}

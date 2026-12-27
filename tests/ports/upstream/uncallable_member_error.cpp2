@@ -1,0 +1,17 @@
+// cppfrontier: rejects `a.reset()`, since `account` has a `reset` that cannot be called
+//   there, its private one.
+// upstream: prints `other`. It calls the function `reset(a)` instead.
+// errors-from: clang
+// expect-error: has a member 'reset' that cannot be called so
+// upstream-output: other
+#include <iostream>
+account: type = {
+    operator=: (out this) = { }
+    private reset: (inout this) = { std::cout << "account\n"; }
+}
+reset: (inout a: account) = { std::cout << "other\n"; _ = a; }
+main: () = {
+    a: account = ();
+    a.reset();
+    _ = a;
+}

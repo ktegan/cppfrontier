@@ -1,0 +1,15 @@
+size 43 depth 3
+The quick brown fox jumps over the lazy dog
+The quick and nimble brown fox jumps over the lazy dog
+The and nimble brown fox jumps over the lazy dog
+original still: The quick brown fox jumps over the lazy dog
+[The quick brown fox] + [ jumps over the lazy dog]
+r[4]=q r[42]=g
+alpha beta gamma 16
+vowels 11
+apple apple fig pear 
+eq true lt true
+big 50 depth 49 01234567890123456789
+empty [] 0 true
+iterated 43
+god yzal eht revo spmuj xof nworb kciuq ehT

@@ -1,0 +1,15 @@
+// Traits of a header, for trait_generic_header.cpp2.
+#include <optional>
+#include <utility>
+#include <vector>
+lib: namespace = {
+    Into: @trait <T> type = {
+        into: (this) -> T;
+        both: (this) -> std::pair<T, T> = (into(), into());
+    }
+    Iterator: @trait type = { Item: type; next: (inout this) -> std::optional<Item>; }
+    Collect: @trait <C> type = {
+        this: Iterator;
+        collect: (inout this) -> C;
+    }
+}

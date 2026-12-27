@@ -1,0 +1,11 @@
+// cppfrontier: rejects `n++` used as a value. `n++; a := n;` is the new value, and `a := n; n++;` the old one.
+// upstream: prints 2 2. `n++` emits `++n`, so it is the new value, where Cpp1's `n++` is the old one.
+// expect-error: 'n++' is not a value
+// upstream-output: 2 2
+#include <iostream>
+
+main: () = {
+    n := 1;
+    a := n++;
+    std::cout << a << " " << n << "\n";
+}

@@ -1,0 +1,12 @@
+// Source: types.md "Comparisons": an operator== or operator<=> without a body
+// is memberwise only as a member, which Cpp1 can default. A non-member one
+// needs a body; upstream rejects it as not taking `this`, and an empty body
+// would fall off the end of a function that returns bool.
+// expect-error: (8,1): error: a function must have a body ('=' initializer), unless it is virtual (has a 'virtual this' parameter) or is a defaultable member (operator== or operator<=>)
+// expect-error: (10,5): error: a function must have a body
+point: type = { public x: int = 0; }
+operator==: (a: point, b: point) -> bool;
+geo: namespace = {
+    operator<=>: (a: point, b: point) -> std::strong_ordering;
+}
+main: () = { }

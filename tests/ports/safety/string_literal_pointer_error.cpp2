@@ -1,0 +1,21 @@
+// Source: safety.md "Pointer arithmetic": a local deduced from a string
+// literal without an interpolation or a suffix is a pointer to its first
+// character, so arithmetic on it and assigning it null are checked as for a
+// `*const char`. Upstream accepts them.
+// errors-from: clang
+// expect-error: (14,12): error: + - pointer arithmetic is illegal
+// expect-error: (15,11): error: [ - pointer arithmetic is illegal
+// expect-error: (16,6): error: ++ - pointer arithmetic is illegal
+// expect-error: (17,13): error: [ - pointer arithmetic is illegal
+// expect-error: (18,7): error: = - pointer assignment from null or integer is illegal
+main: () = {
+    p := "abc";
+    w := (u8"a" "b");
+    a := p + 1;
+    b := w[1];
+    p++;
+    c := q()[0];
+    p = nullptr;
+    _ = a; _ = b; _ = c;
+}
+q: () -> _ = "x";

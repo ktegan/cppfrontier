@@ -1,0 +1,46 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a Cpp2 function's result
+// refers only into the arguments that its returned values refer into, so
+// these are fine: a `-> forward` result from an lvalue argument, a copy of
+// it, a result returned by value, a parameter whose argument no return
+// refers into, and member functions, whatever their names, that return by
+// value, return a pointer that the object holds into other storage, or
+// return a view of their argument, and a member function's call of another
+// on its own object.
+mkv: () -> std::vector<int> = (1, 2, 3);
+mks: () -> std::string = "a string long enough to live on the heap";
+first: (v: std::vector<int>) -> forward const int = v[0];
+copied: (v: std::vector<int>) -> int = v[0];
+second: (a: std::string, b: std::string) -> std::string_view = { _ = a; return b; }
+span_ref: type = {
+    p: * const int;
+    operator=: (out this, q: * const int) = { p = q; }
+    data: (this) -> * const int = p;
+    front: (this) -> int = p*;
+}
+mkspan: (q: * const int) -> span_ref = (q);
+record: type = {
+    name: std::string = "record";
+    operator=: (out this) = { }
+    data: (this) -> std::string = name;
+    begin: (this) -> i64 = name.ssize();
+    at: (this, s: std::string_view) -> std::string_view = s;
+    letters: (this) -> * const char = name.data();
+    initial: (this) -> char = { p := letters(); return p*; }
+}
+mkr: () -> record = ();
+main: () = {
+    v := mkv();
+    element := first(v)&;
+    value := first(mkv());
+    copy := copied(mkv());
+    s := mks();
+    kept: std::string_view = second(mks(), s);
+    x := 7;
+    pointer := mkspan(x&).data();
+    front := mkspan(x&).front();
+    name := mkr().data();
+    size := mkr().begin();
+    literal: std::string_view = mkr().at("literal");
+    initial := mkr().initial();
+    std::cout << element* << " " << value << " " << copy << " " << kept << " " << pointer* << " " << front << " " << name << " " << size << " " << literal << " " << initial << "\n";
+}

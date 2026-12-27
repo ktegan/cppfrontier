@@ -1,0 +1,20 @@
+// The example of docs/highlights/memory-safety.md, with a handler that prints
+// the violation without its place.
+// flags: -checked-arithmetic
+#include <iostream>
+
+main: () = {
+    cpp2::arithmetic_safety.set_handler(:(msg: * const char, copy _: std::source_location) = {
+        std::cout << "violation: " << msg << "\n";
+        std::exit(0);
+    });
+
+    hash: u32 = 2166136261;
+    hash = hash.wrapping_mul(16777619u);
+    std::cout << "hash " << hash << std::endl;
+
+    start: u32 = 5;
+    stop: u32 = 3;
+    elapsed := stop - start;
+    std::cout << "elapsed " << elapsed << "\n";
+}

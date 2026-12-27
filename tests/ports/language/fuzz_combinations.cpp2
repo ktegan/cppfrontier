@@ -1,0 +1,76 @@
+// Source: written for cppfrontier from programs that tools/diff-fuzz.py
+// generates. Exercises, in a mixed file, combinations that each print the
+// same with upstream when declared in an order it supports: Cpp1 functions,
+// macros and globals declared after the Cpp2 code that uses them, UFCS chains
+// on Cpp1 and Cpp2 functions, pointers to locals and to `out` and `inout`
+// parameters, `unique.new` and `shared.new`, `-> forward` functions that
+// return a global, a member or an `inout` parameter, type-scope `==`
+// constants and static functions, member templates, function expressions
+// that capture from another one or are invoked in place, function
+// expressions passed to a generic function, `out` arguments passed on, and
+// interpolations with formats after a postfix `*` and in raw strings.
+// Upstream: rejects the order used here, a call to a deduced-return function
+// before its definition, and a format in a raw string's interpolation.
+uses_cpp1: (a: i64) -> i64 = c1(a) + TWICE(a) + a.c1().c1() + cg;
+
+g1: i64 = 5;
+gref: () -> forward i64 = g1;
+
+T: type = {
+    m: i64 = 1;
+    K: i64 == 7;
+    operator=: (out this, v: i64) = { m = v; }
+    sf: (a: i64) -> i64 = a * 2 + K;
+    ref: (inout this) -> forward i64 = m;
+    get: (this) -> i64 = m;
+    plus: <U> (this, u: U) -> i64 = m + u;
+}
+
+pick: (inout a: i64, b: i64) -> forward i64 = { _ = b; return a; }
+apply: (copy f, x: i64) -> i64 = f(x);
+set_out2: (out a: i64, b: i64) = { set_out1(out a, b * 2); }
+set_out1: (out a: i64, b: i64) = {
+    a = b + 1;
+    p: *i64 = a&;
+    p* += 1;
+}
+inc: (x: i64) -> i64 = later(x) + 1;
+later: (x: i64) -> _ = x;
+dbl: (x: i64) -> i64 = x * 2;
+
+main: () = {
+    std::cout << uses_cpp1(2) << " (TWICE(3))$ (cg)$\n";
+    x: i64 = 3;
+    px: *i64 = x&;
+    px* = px* + 4;
+    std::cout << "x (x)$ [(px*:<3)$] [(px*:*^5)$] (x.inc().dbl())$ (inc(x).dbl().inc())$\n";
+    u := unique.new<i64>(9);
+    u* += 1;
+    s := shared.new<i64>(u*);
+    std::cout << "u (u*)$ (s*)$\n";
+    y := 10;
+    nested := :(a: i64) -> i64 = {
+        w := a * 2;
+        m := :(b: i64) -> i64 = b + w$ + a$;
+        return m(1) + y$;
+    };
+    invoked := :(a: i64) -> i64 = :(b: i64) -> i64 = b * a$;(a + y$);
+    std::cout << nested(3) << " " << invoked(2) << "\n";
+    t: T = (4);
+    t.ref() = 11;
+    gref() = 12;
+    pick(x, 0) = 20;
+    x.pick(1) += 1;
+    std::cout << T::sf(2) << " " << T::K << " " << t.get() << " " << t.plus(2) << " "
+              << t.plus<i64>(3) << " " << g1 << " " << x << "\n";
+    std::cout << apply(:(q) -> i64 = q + 1;, x) << " " << apply(:(q) -> i64 = q + y$;, 2) << " "
+              << apply(nested, 1) << "\n";
+    d: i64;
+    set_out2(out d, 3);
+    raw: std::string = $R"(d=(d)$ "q" (x + 1)$)";
+    std::cout << raw << " " << R"x(r"aw)x" << "\n";
+}
+
+#define TWICE(x) ((x) * 2)
+auto c1(std::int64_t a) -> std::int64_t { return a * 3; }
+inline std::int64_t cg = 7;

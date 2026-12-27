@@ -1,0 +1,21 @@
+// An integer literal converted to `bool` by an assignment, a return or an
+// argument must be 0 or 1, as `b: bool = 2` is rejected: `bool` is checked
+// as an unsigned type that holds 0 and 1 (narrowing-assignment).
+// errors-from: clang
+// expect-error: '2' does not fit in b, of type bool (0 to 1) - write 'unchecked_narrow<bool>(2)' to assign the truncated value
+// expect-error: '-1' does not fit in b, of type bool (0 to 1)
+// expect-error: '0.5' is floating-point, so assigning it to b, of integer type bool, narrows
+// expect-error: '2' does not fit in the result, of type bool (0 to 1) - write 'unchecked_narrow<bool>(2)' to return the truncated value
+// expect-error: '3' does not fit in parameter x, of type bool (0 to 1)
+f: (x: bool) -> bool = x;
+g: () -> bool = { return 2; }
+main: () = {
+    b: bool = true;
+    b = 2;
+    b = 1;
+    b = 0;
+    b = -1;
+    b = 0.5;
+    _ = f(3) && f(1);
+    b = unchecked_narrow<bool>(2);
+}

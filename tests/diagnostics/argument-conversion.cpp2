@@ -1,0 +1,5 @@
+// expect-error: 4:11 [argument-conversion]
+greet: (name: std::string) = { std::cout << name; }
+main: () = {
+    greet(42);
+}

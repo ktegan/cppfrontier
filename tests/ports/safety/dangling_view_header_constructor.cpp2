@@ -1,0 +1,11 @@
+// Source: LANGUAGE.md "Lifetimes" (dangling-view): a Cpp2 type declared in an
+// included `.h2` header is a Cpp2 type, as one declared in the file: its
+// constructor views its argument only where its parameter says so, so a
+// `counted`, which holds a view, constructed from a temporary string does not
+// refer into it.
+#include "dangling_view_header_constructor.h2"
+mks: () -> std::string = "a string long enough to live on the heap";
+main: () = {
+    c: counted = mks();
+    std::cout << c.size << "\n";
+}

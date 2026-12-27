@@ -1,0 +1,14 @@
+// cppfrontier: a type that holds a `std::optional` of a later type holds that type
+//   whole, so it is defined after it.
+// upstream: defines the types in source order.
+// upstream-cpp1-error: invalid use of incomplete type
+#include <iostream>
+#include <optional>
+
+node: @struct type = { next: std::optional<leaf> = (); }
+leaf: @struct type = { x: int = 1; }
+
+main: () = {
+    n: node = ();
+    std::cout << n.next.has_value() << "\n";
+}

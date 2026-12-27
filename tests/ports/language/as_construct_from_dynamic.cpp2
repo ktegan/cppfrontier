@@ -1,0 +1,21 @@
+// Source: expressions.md "as": `x as Y` is `Y{x}`, and `v as T`, `o as T`
+// are the `T` a `std::variant` or `std::optional` holds. A type that is no
+// alternative of a variant is a static assertion, as for an optional, so a
+// type constructed from the variant is written `counted(v)`; a type `x` can
+// hold is the one it holds, and an optional holds its value type and the
+// bases of it.
+#include <iostream>
+#include <optional>
+#include <variant>
+counted: type = {
+    public n: int = 0;
+    operator=: (out this, v: std::variant<int, double>) = { n = 10 + v.holds_alternative<double>(); }
+}
+base: @struct type = { k: int = 1; }
+derived: @copyable type = { this: base = (); operator=: (out this) = { } }
+main: () = {
+    v: std::variant<int, double> = 1.5;
+    d: std::optional<derived> = derived();
+    std::cout << counted(v).n << " " << (v as double) << " "
+              << (d as base).k << "\n";
+}

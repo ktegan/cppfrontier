@@ -1,0 +1,32 @@
+// Source: LANGUAGE.md "Moves": passing a name to a `move` parameter, in each
+// form of a call, needs `move`, and the error says where to write it.
+// errors-from: clang
+// expect-error: (24,10): error: argument 1 of 'sink' is passed to a 'move' parameter - write 'move' before it
+// expect-error: (25,5): error: an argument of 'generic' is passed to a 'move' parameter - write 'move' before it
+// expect-error: (27,7): error: no 'eat' can be called as 'obj.eat(...)': argument 1 of 'eat' is passed to a 'move' parameter - write 'move' before it
+// expect-error: (28,7): error: no 'run' can be called as 'obj.run(...)': 'run' takes its object by 'move' - write '(move x).run(...)'
+// expect-error: (29,7): error: no 'sink' can be called as 'sink(obj, ...)': argument 1 of 'sink' is passed to a 'move' parameter - write 'move' before it
+// expect-error: (30,5): error: argument 1 of 'eater' is passed to a 'move' parameter - write 'move' before it
+#include <iostream>
+#include <string>
+sink: (move s: std::string) = { _ = s; }
+generic: <T> (move s: T) = { _ = s; }
+eater: type = {
+    operator=: (out this) = { }
+    operator=: (implicit out this, move s: std::string) = { _ = s; }
+    eat: (inout this, move s: std::string) = { _ = s; }
+    run: (move this) = { }
+}
+main: () = {
+    s: std::string = "s";
+    sink(move s);
+    s = "t";
+    sink(s);
+    generic(s);
+    e: eater = ();
+    e.eat(s);
+    e.run();
+    s.sink();
+    f: eater = s;
+    std::cout << s << f&;
+}

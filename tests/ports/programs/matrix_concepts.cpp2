@@ -1,0 +1,305 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a matrix library with concepts and requires clauses, a
+// CRTP-style printable mixin as a `this:` base reaching the derived type
+// through unchecked_cast, fixed-size and dynamic matrices, a strided column
+// iterator returning `-> forward_ref _`, and folds over packs.
+#include <array>
+#include <cmath>
+#include <concepts>
+#include <format>
+#include <iostream>
+#include <numeric>
+#include <span>
+#include <string>
+#include <vector>
+
+// Cpp1 concept used from Cpp2.
+template <typename T>
+concept arithmetic = std::integral<T> || std::floating_point<T>;
+
+la: namespace = {
+
+// A Cpp2 concept.
+scalar: <T> concept = std::regular<T> && requires(a: T, b: T) { a + b; a * b; a - b; };
+
+matrix_like: <M> concept = requires(m: M) {
+    m.rows();
+    m.cols();
+    m.at(0uz, 0uz);
+};
+
+// CRTP-like mixin: provides printing and trace in terms of the derived type.
+printable_mixin: <Derived> type = {
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+    derived: (this) -> forward Derived = unchecked_cast<*const Derived>(this&)*;
+
+    to_string: (this) -> std::string = {
+        d := derived();
+        s: std::string = ();
+        for std::views::iota(0uz, d.rows()) do (r) {
+            s += "[";
+            for std::views::iota(0uz, d.cols()) do (c) {
+                if c != 0 { s += ", "; }
+                s += std::format("{}", d.at(r, c));
+            }
+            s += "]\n";
+        }
+        return s;
+    }
+
+    trace: (this) -> _ = {
+        d := derived();
+        t: std::remove_cvref_t<decltype(d.at(0uz, 0uz))> = ();
+        for std::views::iota(0uz, std::min(d.rows(), d.cols())) do (i) {
+            t += d.at(i, i);
+        }
+        return t;
+    }
+}
+
+// Fixed-size matrix with value template parameters.
+fixed: <T: type, R: std::size_t, C: std::size_t> type
+    requires scalar<T>
+= {
+    this: printable_mixin<fixed<T, R, C>> = ();
+    data: std::array<T, R * C> = ();
+
+    operator=: (out this) = { data.fill(T()); }
+    operator=: (out this, init: std::initializer_list<T>) = {
+        i := 0uz;
+        for init do (x) {
+            if i < R * C { data[i] = x; }
+            i++;
+        }
+    }
+    operator=: (out this, that) = { data = that.data; }
+
+    rows: (this) -> std::size_t == R;
+    cols: (this) -> std::size_t == C;
+    at: (this, r: std::size_t, c: std::size_t) -> T = data[r * C + c];
+    at: (inout this, r: std::size_t, c: std::size_t) -> forward T = data[r * C + c];
+
+    identity: () -> fixed requires (R == C) = {
+        m: fixed = ();
+        for std::views::iota(0uz, R) do (i) { m.at(i, i) = T(1); }
+        return m;
+    }
+
+    transpose: (this) -> fixed<T, C, R> = {
+        out: fixed<T, C, R> = ();
+        for std::views::iota(0uz, R) do (r) {
+            for std::views::iota(0uz, C) do (c) {
+                out.at(c, r) = at(r, c);
+            }
+        }
+        return out;
+    }
+
+    operator+: (this, that) -> fixed = {
+        out: fixed = ();
+        for std::views::iota(0uz, R * C) do (i) { out.data[i] = data[i] + that.data[i]; }
+        return out;
+    }
+
+    operator*: <K: std::size_t> (this, rhs: fixed<T, C, K>) -> fixed<T, R, K> = {
+        out: fixed<T, R, K> = ();
+        for std::views::iota(0uz, R) do (r) {
+            for std::views::iota(0uz, K) do (k) {
+                acc := T();
+                for std::views::iota(0uz, C) do (c) { acc += at(r, c) * rhs.at(c, k); }
+                out.at(r, k) = acc;
+            }
+        }
+        return out;
+    }
+
+    operator==: (this, that) -> bool = data == that.data;
+}
+
+// Dynamic matrix.
+dynamic: <T> type requires scalar<T> = {
+    this: printable_mixin<dynamic<T>> = ();
+    r: std::size_t = 0;
+    c: std::size_t = 0;
+    public cells: std::vector<T> = ();
+
+    operator=: (out this, rows_: std::size_t, cols_: std::size_t) = {
+        r = rows_;
+        c = cols_;
+        cells = std::vector<T>(rows_ * cols_, T());
+    }
+    operator=: (out this, that) = {
+        r = that.r;
+        c = that.c;
+        cells = that.cells;
+    }
+    operator=: (out this, move that) = {
+        r = that.r;
+        c = that.c;
+        cells = (move that).cells;
+    }
+
+    rows: (this) -> std::size_t = r;
+    cols: (this) -> std::size_t = c;
+    at: (this, i: std::size_t, j: std::size_t) -> T = cells[i * c + j];
+    at: (inout this, i: std::size_t, j: std::size_t) -> forward T = cells[i * c + j];
+
+    row: (this, i: std::size_t) -> std::span<const T> = std::span<const T>(cells).subspan(i * c, c);
+
+    from: <M> (m: M) -> dynamic requires matrix_like<M> = {
+        out: dynamic = (m.rows(), m.cols());
+        for std::views::iota(0uz, m.rows()) do (i) {
+            for std::views::iota(0uz, m.cols()) do (j) {
+                out.at(i, j) = m.at(i, j);
+            }
+        }
+        return out;
+    }
+
+    apply: <F> (this, f: F) -> dynamic = {
+        out := this;
+        for out.cells do (inout x) { x = f(x); }
+        return out;
+    }
+}
+
+// Generic multiply for anything matrix-like.
+multiply: <A, B> (a: A, b: B) -> dynamic<std::remove_cvref_t<decltype(a.at(0uz, 0uz))>>
+    requires matrix_like<A> && matrix_like<B>
+= {
+    T: type == std::remove_cvref_t<decltype(a.at(0uz, 0uz))>;
+    out: dynamic<T> = (a.rows(), b.cols());
+    for std::views::iota(0uz, a.rows()) do (i) {
+        for std::views::iota(0uz, b.cols()) do (j) {
+            acc: T = ();
+            for std::views::iota(0uz, a.cols()) do (k) { acc += a.at(i, k) * b.at(k, j); }
+            out.at(i, j) = acc;
+        }
+    }
+    return out;
+}
+
+// Sum of a pack of matrices of the same shape.
+sum_of: <M, Ms...: type> (first: M, rest...: Ms) -> M = {
+    return (first + ... + rest);
+}
+
+// Variadic max over scalars with a fold and a lambda.
+max_of: <T: arithmetic, Ts...: arithmetic> (first: T, rest...: Ts) -> T = {
+    m := first;
+    upd := :(x) = { p := m&$; p* = std::max(p*, x as T); };
+    (upd(rest), ...);
+    return m;
+}
+
+// Determinant by Gaussian elimination on a copy.
+determinant: (m: dynamic<double>) -> double
+    pre(m.rows() == m.cols(), "determinant needs a square matrix")
+= {
+    a := m;
+    n := a.rows();
+    det := 1.0;
+    for std::views::iota(0uz, n) do (col) {
+        pivot := col;
+        for std::views::iota(col + 1, n) do (r) {
+            if std::abs(a.at(r, col)) > std::abs(a.at(pivot, col)) { pivot = r; }
+        }
+        if std::abs(a.at(pivot, col)) < 1e-12 { return 0.0; }
+        if pivot != col {
+            for std::views::iota(0uz, n) do (k) { std::swap(a.at(pivot, k), a.at(col, k)); }
+            det = -det;
+        }
+        det *= a.at(col, col);
+        for std::views::iota(col + 1, n) do (r) {
+            f := a.at(r, col) / a.at(col, col);
+            for std::views::iota(col, n) do (k) { a.at(r, k) -= f * a.at(col, k); }
+        }
+    }
+    return det;
+}
+
+} // la
+
+// A strided view over a span, written in Cpp2 as an iterator + range pair.
+strided_iter: <T> type = {
+    public s: std::span<T> = ();
+    public i: std::ptrdiff_t = 0;
+    public stride: std::ptrdiff_t = 1;
+
+    operator=: (out this) = { }
+    operator=: (out this, s_: std::span<T>, i_: std::ptrdiff_t, st: std::ptrdiff_t) = { s = s_; i = i_; stride = st; }
+    operator=: (out this, that) = { s = that.s; i = that.i; stride = that.stride; }
+    operator*: (this) -> forward_ref _ = s[i as std::size_t];
+    operator++: (inout this) -> forward strided_iter = { i += stride; return this; }
+    operator==: (this, that) -> bool = i == that.i;
+}
+
+strided: <T> type = {
+    s: std::span<T> = ();
+    start: std::ptrdiff_t = 0;
+    count: std::ptrdiff_t = 0;
+    stride: std::ptrdiff_t = 1;
+
+    operator=: (out this, s_: std::span<T>, start_: std::ptrdiff_t, step: std::ptrdiff_t) = {
+        s = s_;
+        start = start_;
+        stride = step;
+        count = (s_.ssize() - start_ + step - 1) / step;
+    }
+    begin: (this) -> strided_iter<T> = (s, start, stride);
+    end: (this) -> strided_iter<T> = (s, start + count * stride, stride);
+}
+
+main: () = {
+    a: la::fixed<int, 2, 3> = (1, 2, 3, 4, 5, 6);
+    b: la::fixed<int, 3, 2> = (7, 8, 9, 10, 11, 12);
+    p := a * b;
+    std::cout << "a*b =\n" << p.to_string();
+    std::cout << "trace(a*b) = " << p.trace() << "\n";
+    std::cout << "a^T =\n" << a.transpose().to_string();
+
+    id := la::fixed<double, 3, 3>::identity();
+    std::cout << "I3 =\n" << id.to_string();
+    std::cout << "I3 == I3^T: " << (id == id.transpose()) << "\n";
+
+    s := la::sum_of(p, p, p);
+    std::cout << "3*(a*b) =\n" << s.to_string();
+
+    d := la::dynamic<double>::from(id);
+    d.at(0, 2) = 4.5;
+    d.at(2, 0) = -1.0;
+    std::cout << "d =\n" << d.to_string();
+    std::cout << "det(d) = " << la::determinant(d) << "\n";
+
+    sq := d.apply(:(x: double) -> double = x * x);
+    std::cout << "d squared elementwise =\n" << sq.to_string();
+
+    m := la::multiply(a, b);
+    std::cout << "multiply(a, b) =\n" << m.to_string();
+    std::cout << "row 1 of multiply: ";
+    for m.row(1) do (x) { std::cout << x << " "; }
+    std::cout << "\n";
+
+    mixed := la::multiply(la::dynamic<int>::from(a), b);
+    std::cout << "mixed == m: " << (mixed.cells == m.cells) << "\n";
+
+    std::cout << "max_of = " << la::max_of(3L, 9, 7L, 2) << "\n";
+
+    h: la::dynamic<double> = (3uz, 3uz);
+    for std::views::iota(0uz, 3uz) do (i) {
+        for std::views::iota(0uz, 3uz) do (j) {
+            h.at(i, j) = 1.0 / unchecked_narrow<double>(i + j + 1);
+        }
+    }
+    std::cout << std::format("det(hilbert3) = {:.6e}\n", la::determinant(h));
+
+    vals: std::vector<int> = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+    std::cout << "every third:";
+    for strided<int>(vals, 1, 3) do (x) { std::cout << " " << x; }
+    std::cout << "\n";
+    for strided<int>(vals, 0, 2) do (inout x) { x = -x; }
+    std::cout << "negated evens:";
+    for vals do (x) { std::cout << " " << x; }
+    std::cout << "\n";
+}

@@ -1,0 +1,9 @@
+// cppfrontier: rejects an `inout` loop parameter over a list, whose elements are
+//   const.
+// upstream: emits `auto&`, and the increment does not compile.
+// expect-error: the elements of a list range are const
+// upstream-cpp1-error: increment of read-only reference
+#include <iostream>
+main: () = {
+    for (1, 2) do (inout x) { x++; }
+}

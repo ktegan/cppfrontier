@@ -1,0 +1,10 @@
+// cppfrontier: rejects a capture of the function expression's own parameter, which is
+//   not in scope where the capture is taken.
+// upstream: emits the capture, which does not compile.
+// expect-error: 'y' is declared in this function expression, but a '$' capture is evaluated where
+// upstream-cpp1-error: y
+// upstream-cpp1-error: was not declared in this scope
+main: () = {
+    f := :(y: int) -> int = y$ + 1;
+    _ = f(1);
+}

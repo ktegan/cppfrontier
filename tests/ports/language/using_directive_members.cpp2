@@ -1,0 +1,30 @@
+// Source: Cpp1 [namespace.qual] "qualified name lookup": `M::name` finds a
+// member of a namespace that a using-directive in `M` names, transitively and
+// through cycles. A concept, a type and a member function found this way are
+// treated as when named directly: `x is M::Small` tests the concept,
+// `T is K::P` queries the type, and `p.K::P::get()` calls the member. Upstream
+// does not compile `x is N::Small`.
+N: namespace = {
+    Small: <T> concept = sizeof(T) <= 2u;
+    P: type = {
+        public v: int = 4;
+        get: (this) -> int = v;
+    }
+    I: namespace = { Real: <T> concept = std::floating_point<T>; }
+}
+M: namespace = { using N::_; using K::_; }
+K: namespace = { using M::_; }
+small: (x: _) -> bool = x is M::Small;
+real: (x: _) -> bool = x is K::I::Real;
+is_p: <T> () -> bool = T is K::P;
+local: (x: _) -> bool = {
+    using K::_;
+    return x is Small;
+}
+main: () = {
+    c: char = 'a';
+    std::cout << small(c) << small(1.0) << real(1.0) << real(1) << "\n";
+    std::cout << is_p<N::P>() << is_p<int>() << local(c) << local(1) << "\n";
+    p: N::P = ();
+    std::cout << p.K::P::get() << "\n";
+}

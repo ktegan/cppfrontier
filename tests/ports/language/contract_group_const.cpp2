@@ -1,0 +1,28 @@
+// Source: contracts.md "Contract groups": a group is any object with
+// `.report_violation` and `.is_active()`, at any scope. Reporting does not
+// change a `cpp2::contract_group`, so a constant group (`==`) and a member
+// group in an `in this` function report.
+logger: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "reported: " << msg << "\n";
+}
+
+constant_group: cpp2::contract_group == (logger&);
+inactive_group: cpp2::contract_group == ();
+
+checked: (x: int) = {
+    assert<constant_group>(x > 0, "constant group");
+    assert<inactive_group>(x > 0, "inactive group");
+    constant_group.enforce(x > 0, "enforce on a constant group");
+}
+
+account: type = {
+    public checks: cpp2::contract_group = (logger&);
+    balance: int = 0;
+    withdraw: (this, amount: int) -> int pre<checks>(amount <= balance, "member group in an in-this function") = balance - amount;
+}
+
+main: () = {
+    checked(-1);
+    a: account = ();
+    std::cout << a.withdraw(5) << "\n";
+}

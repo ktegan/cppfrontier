@@ -1,0 +1,33 @@
+// Experiment linear with a condition binding: a binding is a read-only view of
+// a value, which need not be consumed; let-else or `move v as T` takes the
+// value out (linear_let_else.cpp2).
+// flags: -experiment=linear
+#include <iostream>
+#include <variant>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+V: type == std::variant<int, Handle>;
+
+close: (move h: Handle) = {
+    std::cout << "close (h.id)$\n";
+    (move h).release();
+}
+
+view: (v: V) = {
+    if v is Handle as h { std::cout << "view (h.id)$\n"; }
+}
+
+owned: (move v: V) = {
+    if v is Handle as h && h.id > 0 { close(move v as Handle); }
+}
+
+main: () = {
+    v: V = Handle(3);
+    view(v);
+    owned(move v);
+}

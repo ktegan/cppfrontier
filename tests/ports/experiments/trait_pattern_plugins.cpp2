@@ -1,0 +1,46 @@
+// Experiment trait, a Rust pattern: plugins of different types in one list,
+// where each hook but one has a default.
+// flags: -experiment=trait
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+Plugin: @trait type = {
+    name: (this) -> std::string;
+    priority: (this) -> int = 0;
+    on_start: (inout this) = { }
+    on_event: (inout this, event: std::string) -> bool = false;
+}
+Logger: @basic_value @impl<Plugin> type = {
+    count: int = 0;
+    name: (this) -> std::string = "logger";
+    on_event: (inout this, event: std::string) -> bool = {
+        count++;
+        std::cout << name() << " #" << count << " " << event << "\n";
+        return false;
+    }
+}
+Filter: @basic_value @impl<Plugin> type = {
+    word: std::string = "";
+    operator=: (out this, w: std::string) = { word = w; }
+    name: (this) -> std::string = "filter";
+    priority: (this) -> int = 10;
+    on_event: (inout this, event: std::string) -> bool = event == word;
+}
+Bus: type = {
+    plugins: std::vector<dyn_Plugin> = ();
+    add: (inout this, copy p: dyn_Plugin) = {
+        p.on_start();
+        plugins.push_back(p);
+        std::ranges::stable_sort(plugins, :(a: dyn_Plugin, b: dyn_Plugin) -> bool = a.priority() > b.priority());
+    }
+    send: (inout this, event: std::string) = {
+        for plugins do (inout p) { if p.on_event(event) { std::cout << p.name() << " took " << event << "\n"; return; } }
+    }
+}
+main: () = {
+    bus: Bus = ();
+    bus.add(Logger());
+    bus.add(Filter("spam"));
+    bus.send("a"); bus.send("spam"); bus.send("b"); _ = bus;
+}

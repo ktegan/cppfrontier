@@ -1,0 +1,94 @@
+// Source: written for cppfrontier as a multi-file program. An assembler
+// and interpreter for a small register machine, split over `.h2` headers
+// in three subdirectories, found through an include directory (`-I`), and
+// three translation units. Exercises: @enum opcodes in a constexpr
+// std::array, a @union operand holding a std::string, @struct tokens over
+// std::string_view, errors as std::expected with std::unexpected, two
+// passes that rewrite operands through `for ... do (inout a)`, an `inout`
+// statement parameter bound to an array element, and Cpp1 declarations in
+// headers of functions that other units define in Cpp2.
+// flags: -I toy_assembler_files/include
+// link: toy_assembler_files/src/assembler.tu.cpp2
+// link: toy_assembler_files/src/machine.tu.cpp2
+#include <iostream>
+#include "asm/assembler.h2"
+#include "vm/machine.h2"
+
+factorials: std::string_view == R"(
+; prints 1! .. 6!
+        mov r0, 1          ; n
+        mov r1, 1          ; acc
+loop:   mul r1, r0
+        out r1
+        add r0, 1
+        cmp r0, 7
+        jlt loop
+        halt
+)";
+
+gcd_calls: std::string_view == R"(
+        mov r0, 1071
+        mov r1, 462
+        call gcd
+        out r0
+        mov r0, 270
+        mov r1, 192
+        call gcd
+        out r0
+        halt
+gcd:    cmp r1, 0
+        jz done
+        mov r2, r0
+        mod r2, r1
+        mov r0, r1
+        mov r1, r2
+        jmp gcd
+done:   ret
+)";
+
+fib_stack: std::string_view == R"(
+        mov r0, 0
+        mov r1, 1
+        mov r3, 10
+next:   out r0
+        push r1
+        add r1, r0
+        pop r0
+        sub r3, 1
+        cmp r3, 0
+        jnz next
+        halt
+)";
+
+run_source: (title: std::string_view, source: std::string_view, max_steps: int) = {
+    std::cout << "== (title)$\n";
+    prog := assemble(source);
+    if !prog {
+        std::cout << "  error: (assembler::describe(prog.error()))$\n";
+        return;
+    }
+    for prog* do (ins) {
+        std::cout << "  (ins.line)$\t(isa::disassemble(ins))$\n";
+    }
+    m: vm::machine = ();
+    f := execute(m, prog*, max_steps);
+    std::cout << "  output:";
+    for m.output do (v) { std::cout << " (v)$"; }
+    std::cout << "\n  fault: (f.to_string())$, (m.dump())$\n";
+}
+
+main: () = {
+    run_source("factorials", factorials, 1000);
+    run_source("gcd", gcd_calls, 1000);
+    run_source("fibonacci", fib_stack, 1000);
+    run_source("unknown opcode", "mov r0, 1\njump r0\n", 100);
+    run_source("bad register", "mov r9, 1\n", 100);
+    run_source("undefined label", "jmp nowhere\n", 100);
+    run_source("operand count", "add r1\n", 100);
+    run_source("duplicate label", "a: halt\na: halt\n", 100);
+    run_source("bad character", "mov r0, #3\n", 100);
+    run_source("divide by zero", "mov r0, 5\ndiv r0, r1\nhalt", 100);
+    run_source("runaway", "top: jmp top", 50);
+    run_source("deep recursion", "f: call f", 1000);
+    run_source("ret on empty stack", "ret", 10);
+}

@@ -1,0 +1,164 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: fixed-point money as a @value type with an @enum
+// currency, a static parse function with a `copy` string_view parameter
+// and `throw`, operators with preconditions, a std::formatter
+// specialization written in Cpp1 for the Cpp2 type and used through
+// std::format, a type with a recursive member function over a map keyed by
+// pairs, an `inout` statement parameter bound to a map element, and
+// try/catch.
+
+#include <cstdint>
+#include <format>
+#include <iostream>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+currency: @enum type = { USD; EUR; JPY; }
+
+minor_digits: (c: currency) -> int = {
+    if c == currency::JPY { return 0; }
+    return 2;
+}
+
+money: @value type = {
+    public units: i64 = 0;
+    public cur: currency = currency::USD;
+
+    operator=: (out this, u: i64, c: currency) = { units = u; cur = c; }
+
+    parse: (copy text: std::string_view, c: currency) -> money = {
+        neg := text.starts_with('-');
+        if neg { text.remove_prefix(1); }
+        whole: i64 = 0;
+        frac: i64 = 0;
+        digits := 0;
+        in_frac := false;
+        for text do (ch) {
+            if ch == '.' { in_frac = true; continue; }
+            if ch < '0' || ch > '9' { throw(std::invalid_argument("bad amount")); }
+            if in_frac {
+                if digits == minor_digits(c) { continue; }
+                frac = frac * 10 + (ch - '0');
+                digits++;
+            }
+            else { whole = whole * 10 + (ch - '0'); }
+        }
+        while digits < minor_digits(c) { frac *= 10; digits++; }
+        scale: i64 = 1;
+        for 0 ..< minor_digits(c) do (_) { scale *= 10; }
+        total := whole * scale + frac;
+        if neg { total = -total; }
+        return money(total, c);
+    }
+
+    operator+: (this, o: money) -> money
+        pre(cur == o.cur, "currency mismatch")
+    = money(units + o.units, cur);
+
+    operator-: (this, o: money) -> money
+        pre(cur == o.cur, "currency mismatch")
+    = money(units - o.units, cur);
+
+    operator*: (this, k: i64) -> money = money(units * k, cur);
+
+    // Splits into n parts that differ by at most one minor unit.
+    split: (this, n: int) -> std::vector<money> = {
+        out: std::vector<money> = ();
+        base := units / n;
+        rest := units % n;
+        for 0 ..< n do (i) {
+            extra: i64 = 0;
+            if i < rest { extra = 1; }
+            out.push_back(money(base + extra, cur));
+        }
+        return out;
+    }
+
+    is_negative: (this) -> bool = units < 0;
+}
+
+// Formatting in Cpp1 for the Cpp2 type.
+template <>
+struct std::formatter<money> : std::formatter<std::string> {
+    auto format(const money& m, std::format_context& ctx) const {
+        auto digits = minor_digits(m.cur);
+        auto scale = digits == 0 ? 1 : 100;
+        auto a = m.units < 0 ? -m.units : m.units;
+        auto text = std::to_string(a / scale);
+        if (digits > 0) text += std::format(".{:02}", a % scale);
+        return std::formatter<std::string>::format(
+            std::format("{}{} {}", m.units < 0 ? "-" : "", text, m.cur.to_string()), ctx);
+    }
+};
+
+rates: type = {
+    table: std::map<std::pair<currency, currency>, double> = ();
+
+    operator=: (out this) = {
+        table[std::pair(currency::EUR, currency::USD)] = 1.10;
+        table[std::pair(currency::USD, currency::JPY)] = 150.0;
+    }
+
+    rate: (this, from: currency, to: currency) -> double = {
+        if from == to { return 1.0; }
+        it := table.find(std::pair(from, to));
+        if it != table.end() { return it*.second; }
+        back := table.find(std::pair(to, from));
+        if back != table.end() { return 1.0 / back*.second; }
+        return rate(from, currency::USD) * rate(currency::USD, to);
+    }
+
+    convert: (this, m: money, to: currency) -> money = {
+        from_scale := 1.0;
+        for 0 ..< minor_digits(m.cur) do (_) { from_scale *= 10.0; }
+        to_scale := 1.0;
+        for 0 ..< minor_digits(to) do (_) { to_scale *= 10.0; }
+        value := cpp2::unchecked_narrow<double>(m.units) / from_scale * rate(m.cur, to);
+        return money(std::llround(value * to_scale), to);
+    }
+}
+
+entry: @struct type = {
+    memo: std::string = ();
+    amount: money = ();
+}
+
+main: () = {
+    a := money::parse("19.99", currency::USD);
+    b := money::parse("-5.5", currency::USD);
+    y := money::parse("1200", currency::JPY);
+    std::cout << std::format("{} + {} = {}\n", a, b, a + b);
+    std::cout << std::format("{:>14}|\n", y);
+    std::cout << std::format("{} x3 = {}, negative: {}\n", a, a * 3, b.is_negative());
+    std::cout << "ordered: (b < a)$, equal: (a == money(1999, currency::USD))$\n";
+
+    parts := money::parse("100.00", currency::EUR).split(3);
+    for parts do (p) { std::cout << std::format("  {}", p); }
+    std::cout << "\n";
+
+    r: rates = ();
+    ledger: std::vector<entry> = (
+        entry("coffee", money::parse("3.20", currency::EUR)),
+        entry("ramen", money::parse("980", currency::JPY)),
+        entry("book", money::parse("24.00", currency::USD)),
+        entry("refund", money::parse("-4.00", currency::USD))
+    );
+    totals: std::map<currency, money> = ();
+    for ledger do (e) {
+        (inout t := totals[e.amount.cur]) {
+            t = money(t.units, e.amount.cur) + e.amount;
+        }
+    }
+    for totals do (kv) { std::cout << std::format("total {}\n", kv.second); }
+    in_usd := money(0, currency::USD);
+    for ledger do (e) { in_usd = in_usd + r.convert(e.amount, currency::USD); }
+    std::cout << std::format("all in USD: {}, in JPY: {}\n", in_usd, r.convert(in_usd, currency::JPY));
+    try {
+        _ = money::parse("1.2x", currency::USD);
+    }
+    catch (e: std::invalid_argument) {
+        std::cout << "error: (e.what())$\n";
+    }
+}

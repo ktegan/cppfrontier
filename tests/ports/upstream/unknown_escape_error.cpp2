@@ -1,0 +1,7 @@
+// cppfrontier: rejects an escape that Cpp1 does not have.
+// upstream: passes it on, and g++ drops the backslash with a warning.
+// expect-error: '\q' is not an escape sequence
+// upstream-output: aqb
+#include <iostream>
+
+main: () = { std::cout << "a\qb" << "\n"; }

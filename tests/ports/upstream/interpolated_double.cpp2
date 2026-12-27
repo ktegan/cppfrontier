@@ -1,0 +1,9 @@
+// cppfrontier: prints 0.1, the shortest text that reads back as the same value.
+// upstream: prints six decimals, as `std::to_string` does.
+// upstream-output: 0.100000
+#include <iostream>
+
+main: () = {
+    x := 0.1;
+    std::cout << "(x)$\n";
+}

@@ -1,0 +1,39 @@
+// Source: LANGUAGE.md "Initialization": `(x,)` is a list of one element, in each
+// place that takes a list, and `(x)` is `x`. A construction `T(args)` of the
+// declared type is the object itself, so a type that cannot move is one too.
+#include <iostream>
+#include <mutex>
+#include <vector>
+strings: type == std::vector<std::string>;
+size_of: (v: std::vector<int> = (7,)) -> std::size_t = v.size();
+made: () -> std::vector<int> = (9,);
+one: (x: int) -> int = x;
+holder: type = {
+    public v: std::vector<int> = (one(4),);
+    operator=: (out this) = { }
+    operator=: (out this, x: int) = { v = (x,); }
+}
+show: (v: std::vector<int>) = std::cout << v.size() << ":" << v[0] << " ";
+main: () = {
+    a: std::vector<int> = (5,);
+    show(a);
+    a = (one(6),);
+    show(a);
+    show(made());
+    show(holder().v);
+    show(holder(3).v);
+    show(:std::vector<int> = (one(8),));
+    std::cout << size_of() << "\n";
+    names: strings = ("only",);
+    empty := strings(3);
+    std::cout << names[0] << names.size() << " " << empty.size() << "\n";
+    for (1,) do (x) { std::cout << x << "\n"; }
+    m: std::mutex = ();
+    (_: std::unique_lock = std::unique_lock(m)) std::cout << m.try_lock() << "\n";
+    lock: std::lock_guard<std::mutex> = std::lock_guard<std::mutex>(m);
+    b := (a);
+    show(b);
+    b = (a);
+    show(b);
+    std::cout << "\n";
+}

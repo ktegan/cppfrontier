@@ -1,0 +1,7 @@
+// cppfrontier: rejects `@noncopyable` after `@struct`, whose type stays copyable.
+// upstream: accepts both, and the type is copied.
+// expect-error: '@noncopyable' cannot follow '@struct'
+// upstream-output: 11
+#include <iostream>
+S: @struct @noncopyable type = { x: int = 1; }
+main: () = { s: S = (); t := s; std::cout << t.x << s.x << "\n"; }

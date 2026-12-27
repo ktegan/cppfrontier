@@ -1,0 +1,23 @@
+// Experiment linear (docs/EXPERIMENTS.md): an operand of `&&` or `||` after
+// the first is evaluated on some paths only, so a linear value consumed there
+// is not consumed on the paths that stop before it.
+// flags: -experiment=linear
+// errors-from: clang
+// expect-error: Conn a is not consumed on every path
+// expect-error: Conn b is not consumed on every path
+#include <iostream>
+Conn: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    close: (move this) -> bool = true;
+}
+f: (ok: bool) -> bool = {
+    a := Conn(1);
+    return a.id == 1 && (move a).close();
+}
+g: (ok: bool) -> bool = {
+    b := Conn(2);
+    r := ok || (move b).close();
+    return r;
+}
+main: () = { std::cout << f(true) << g(false) << "\n"; }

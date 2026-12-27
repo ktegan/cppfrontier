@@ -1,0 +1,16 @@
+// A class's iterator is not a pointer, even where the library makes it one,
+// as libstdc++ does `std::array`'s and `std::string_view`'s: arithmetic on
+// it is iterator arithmetic (docs/LANGUAGE.md, "Arithmetic on an address").
+#include <array>
+#include <string_view>
+Iter: type == std::array<int, 4>::const_iterator;
+main: () = {
+    a: std::array<int, 4> = (1, 2, 3, 4);
+    it := a.begin();
+    it++;
+    it += 1;
+    c: Iter = a.cbegin() + 3;
+    sv: std::string_view = "abcd";
+    last := sv.end() - 1;
+    std::cout << it* << " " << c* << " " << last* << " " << (a.end() - a.begin()) << "\n";
+}

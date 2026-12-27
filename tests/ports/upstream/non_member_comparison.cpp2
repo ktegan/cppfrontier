@@ -1,0 +1,14 @@
+// cppfrontier: a comparison may be a function outside a type, as other operators
+//   may.
+// upstream: requires `this`.
+// upstream-error: operator== must have 'this' as the first parameter
+#include <iostream>
+
+celsius: @struct type = { degrees: int = 0; }
+operator==: (a: celsius, b: celsius) -> bool = a.degrees == b.degrees;
+
+main: () = {
+    a: celsius = ();
+    b: celsius = ();
+    std::cout << (a == b) << "\n";
+}

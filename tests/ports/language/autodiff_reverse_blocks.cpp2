@@ -1,0 +1,71 @@
+// Source: written for cppfrontier. Reverse-mode @autodiff of functions whose
+// statements are in nested blocks: a member and a parameter that hold a value
+// before a block and are overwritten in it, a local declared without a value
+// that a branch inside a block assigns, and a block inside a block and inside
+// a branch. The adjoints are checked against central finite differences.
+#include <cmath>
+#include <iostream>
+
+counter: @autodiff<"reverse"> type = {
+    public a: double = 1.0;
+    scale: (inout this, s: double) -> (r: double) = { {
+        a = a * s;
+        r = a * a;
+    } }
+    twice: (inout this, s: double) -> (r: double) = {
+        if s > 0.0 { { a = a * s; } a = a * s; } else { a = a + s; }
+        r = a * s;
+    }
+}
+
+rv: @autodiff<"reverse"> type = {
+    local: (x: double, y: double) -> (r: double) = { {
+        t: double;
+        if x > 0.0 { t = x * y; } else { t = y; }
+        { u: double = t * x; { u = u * y; } r = u * t; }
+    } }
+    param: (copy x: double, y: double) -> (r: double) = {
+        { x = x * y; { x = x * x; } }
+        r = x * y;
+    }
+}
+
+main: () = {
+    h := 1e-6;
+    for (0.7, -1.3) do (x) {
+        y := 0.4;
+        fd_x := (rv::local(x + h, y) - rv::local(x - h, y)) / (2.0 * h);
+        fd_y := (rv::local(x, y + h) - rv::local(x, y - h)) / (2.0 * h);
+        x_b := 0.0;
+        y_b := 0.0;
+        r_b := 1.0;
+        _ = rv::local_b(x, x_b, y, y_b, r_b);
+        std::cout << "local " << x << ": " << (std::abs(x_b - fd_x) < 1e-5)
+                  << (std::abs(y_b - fd_y) < 1e-5) << "\n";
+        fd_x = (rv::param(x + h, y) - rv::param(x - h, y)) / (2.0 * h);
+        fd_y = (rv::param(x, y + h) - rv::param(x, y - h)) / (2.0 * h);
+        x_b = 0.0;
+        y_b = 0.0;
+        r_b = 1.0;
+        _ = rv::param_b(x, x_b, y, y_b, r_b);
+        _ = r_b;
+        std::cout << "param " << x << ": " << (std::abs(x_b - fd_x) < 1e-5)
+                  << (std::abs(y_b - fd_y) < 1e-5) << "\n";
+
+        p: counter = ();
+        p.a = 2.0;
+        p_b: counter_b = ();
+        s_b := 0.0;
+        r_b = 1.0;
+        r := p.scale_b(p_b, x, s_b, r_b);
+        std::cout << "scale " << r << " " << p.a << " " << p_b.a_b << " " << s_b << "\n";
+        q: counter = ();
+        q.a = 2.0;
+        q_b: counter_b = ();
+        s_b = 0.0;
+        r_b = 1.0;
+        r = q.twice_b(q_b, x, s_b, r_b);
+        _ = r_b;
+        std::cout << "twice " << r << " " << q.a << " " << q_b.a_b << " " << s_b << "\n";
+    }
+}

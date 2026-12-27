@@ -1,0 +1,8 @@
+// cppfrontier: rejects a declaration of `finally`, a name of the runtime support.
+// upstream: emits `auto cpp2::finally() -> void`, which does not compile.
+// expect-error: 'finally' is a Cpp2 support name (cpp2::finally) and cannot be declared
+// upstream-cpp1-error: void cpp2::finally()
+// upstream-cpp1-error: should have been declared inside
+finally: () = { }
+
+main: () = { }

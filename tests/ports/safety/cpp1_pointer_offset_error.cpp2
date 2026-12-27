@@ -1,0 +1,19 @@
+// An offset of a pointer that a Cpp1 call returns, or of `args.argv`, is
+// pointer arithmetic (docs/LANGUAGE.md, "Arithmetic on an address").
+// errors-from: clang
+// expect-error: + - offsetting the pointer that a function declared in Cpp1 returns is pointer arithmetic
+// expect-error: - - pointer arithmetic is illegal
+// expect-error: + - offsetting the pointer that a function declared in Cpp1 returns is pointer arithmetic
+// expect-error: [ - 'args.argv' is a pointer, so this is pointer arithmetic, which is illegal
+#include <charconv>
+#include <memory>
+main: (args) -> int = {
+    s: std::string = "12ab";
+    n := 0;
+    _ = std::from_chars(s.data(), s.data() + 2, n);
+    _ = s.c_str() + s.size() - 1;
+    u := std::make_unique<int>(3);
+    _ = 0 + u.get();
+    name: std::string_view = args.argv[0];
+    return n + name.ssize();
+}

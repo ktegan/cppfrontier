@@ -1,0 +1,17 @@
+inventory v1.2
+  bolt x390 @ 0.25
+  plank x12 @ 8.99
+  hinge x3 @ 3.49
+3 items worth 215.85
+metal: bolt
+metal: hinge
+wood count 1, glass count 0
+prices 0.25 .. 8.99 mean 4.24
+restocked 1
+  bolt x390 @ 0.25
+  plank x12 @ 8.99
+  hinge x23 @ 3.49
+3 items worth 285.65, square 9
+plank 107.88
+bolt 97.50
+hinge 80.27

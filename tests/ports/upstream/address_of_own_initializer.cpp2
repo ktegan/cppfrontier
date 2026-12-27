@@ -1,0 +1,11 @@
+// cppfrontier: prints 1. An initializer may take the address of its own object.
+// upstream: rejects every mention of a local object in its initializer.
+// upstream-error: local variable n cannot be used in its own initializer
+#include <iostream>
+
+N: @struct type = { self: *const N; }
+
+main: () = {
+    n: N = (n&);
+    std::cout << (n.self == n&) << "\n";
+}

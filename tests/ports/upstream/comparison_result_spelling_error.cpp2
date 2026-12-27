@@ -1,0 +1,17 @@
+// cppfrontier: rejects an `operator<=>` that returns another type than the ordering
+//   categories of `std`.
+// upstream: accepts a type whose name contains `strong_ordering`.
+// expect-error: operator<=> must return std::strong_ordering
+// upstream-output: 7
+#include <iostream>
+
+my_strong_ordering: @struct type = { n: int = 0; }
+X: type = {
+    operator<=>: (this, that) -> my_strong_ordering = { _ = that; return (7); }
+}
+
+main: () = {
+    a: X = ();
+    b: X = ();
+    std::cout << (a <=> b).n << "\n";
+}

@@ -1,0 +1,13 @@
+// Source: common.md "Folds": a fold that is a call's only argument may share
+// the call's parentheses, as upstream reads `f(0 + ... + xs)`; the Cpp1 code
+// gives it its own, as in a UFCS call and an interpolation.
+g: (n: int) -> int = n;
+less: (a: int, b: int) -> int = a - b;
+sum: (xs...: int) -> int = g(0 + ... + xs);
+all: (xs...: bool) -> bool = std::to_string(xs && ...) == "1";
+minus: (xs...: int) -> int = 10.less(xs + ...);
+show: (xs...: int) -> std::string = "(g(xs + ...))$";
+main: () = {
+    std::cout << sum(1, 2, 3) << " " << all(true, true) << " " << all(true, false) << " ";
+    std::cout << minus(1, 2) << " " << show(4, 5) << "\n";
+}

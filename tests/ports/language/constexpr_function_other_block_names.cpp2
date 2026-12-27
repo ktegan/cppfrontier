@@ -1,0 +1,33 @@
+// Source: hello-world.md "Order-independent by default": a constexpr function
+// of a later namespace block that a constant of an earlier block calls is
+// defined in the earlier block, and what it names of its own block that names
+// nothing of the earlier one, as k and j declared before it, moves ahead of
+// both blocks, also in a nested namespace and from a third block. Upstream
+// emits the function after the use.
+#include <iostream>
+N: namespace = {
+    V: type = {
+        public n: int = 0;
+        operator=: (implicit out this, x: int) == { n = x; }
+        operator=: (out this, that) == { n = that.n; }
+    }
+    product: int == mul(V(2), V(3));
+    total: int == twice(V(4));
+    M: namespace = { d: int == h(V(2)); }
+}
+#include <vector>
+N: namespace = {
+    k: () -> int == 7;
+    j: int == k() + 1;
+    twice: (a: V) -> int == 2 * mul(a, a);
+    mul: (a: V, b: V) -> int == a.n * b.n + k() + j;
+    later: int == mul(V(1), V(1));
+    M: namespace = { r: int == 1; h: (v: V) -> int == v.n * 10 + r + q; }
+}
+N: namespace = {
+    q: int == 100;
+}
+main: () = {
+    static_assert(N::later == 16);
+    std::cout << N::product << " " << N::total << " " << N::later << " " << N::M::d << "\n";
+}

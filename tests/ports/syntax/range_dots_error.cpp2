@@ -1,0 +1,11 @@
+// Source: common.md "Member access": `x..f()` calls the member `f` without
+// UFCS. A spaced `..`, or one after a number, is meant as a range, which is
+// written `..<` or `..=`.
+// expect-error: (8,19): error: '..' is a member call, as 'x..f()', written without spaces; a range is written '..<' or '..='
+// expect-error: (9,11): error: '..' is a member call, as 'x..f()', written without spaces; a range is written '..<' or '..='
+main: () = {
+    v: std::vector<int> = (1, 2, 3);
+    for v.begin() .. v.end() do (i) { std::cout << i*; }
+    x := 1..f();
+    std::cout << v..size() << x << "\n";
+}

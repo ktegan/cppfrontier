@@ -1,0 +1,18 @@
+// Experiment trait: implementations by a requires clause, for two parameters and
+// for a value parameter, of a trait with a function without `this`.
+// flags: -experiment=trait
+Zero: @trait type = { zero: () -> Self; is_zero: (this) -> bool; }
+Zero_num: @impl<Zero, T> <T> type requires std::is_arithmetic_v<T> = { zero: () -> T = T(); is_zero: (x: T) -> bool = x == T(); }
+Zero_pair: @impl<Zero, std::pair<A, B>> <A: Zero, B: Zero> type = {
+    zero: () -> std::pair<A, B> = std::pair<A, B>(A::zero(), B::zero());
+    is_zero: (x: std::pair<A, B>) -> bool = x.first.is_zero() && x.second.is_zero();
+}
+Zero_array: @impl<Zero, std::array<T, N>> <T: Zero, N: std::size_t> type = {
+    zero: () -> std::array<T, N> = { r: std::array<T, N> = (); for r do (inout e) { e = T::zero(); } return r; }
+    is_zero: (x: std::array<T, N>) -> bool = { for x do (e) { if !e.is_zero() { return false; } } return true; }
+}
+get: <T: Zero> () -> T = T::zero();
+main: () = {
+    p := get<std::pair<int, std::array<double, 2>>>();
+    std::cout << p.is_zero() << double::zero() << p.second[1] << "\n";
+}

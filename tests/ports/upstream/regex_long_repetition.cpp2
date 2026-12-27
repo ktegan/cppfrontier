@@ -1,0 +1,11 @@
+// cppfrontier: prints 1. A repetition of a character runs in a loop.
+// upstream: recurses once per repetition, and exhausts the stack.
+// upstream-failure: stack-overflow
+#include <iostream>
+#include <string>
+S: @regex type = { regex := R"(a*b)"; }
+main: () = {
+    s: S = ();
+    text := std::string(1000000u, 'a') + "b";
+    std::cout << s.regex.search(text).matched << "\n";
+}

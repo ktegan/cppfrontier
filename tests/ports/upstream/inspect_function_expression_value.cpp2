@@ -1,0 +1,14 @@
+// cppfrontier: the `;` after a function expression ends the alternative too.
+// upstream: reads the next alternative as part of the function expression, so it
+//   finds no `is _`.
+// upstream-error: must have an `is _` match-anything wildcard alternative
+#include <functional>
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << (inspect x -> std::function<int(int)> {
+        is 1 = :(a: int) = a;
+        is _ = :(a: int) = 0;
+    })(3) << "\n";
+}

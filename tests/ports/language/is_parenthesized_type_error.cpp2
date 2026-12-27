@@ -1,0 +1,11 @@
+// Source: expressions.md "is": after `is`, a parenthesized operand is a
+// value, so a type in parentheses, `x is (T)`, is an error that suggests the
+// type query `x is T`, as for a fundamental type `x is (int)`.
+// expect-error: 'T' is a type, not a value - to test the type, write 'is T'
+// expect-error: 'S' is a type, not a value - to test the type, write 'is S'
+S: type = { }
+same: <T> (x: T) -> bool = x is (T);
+main: () = {
+    s: S = ();
+    std::cout << same(1) << (s is S) << inspect s -> int { is (S) = 1; is _ = 0; } << "\n";
+}

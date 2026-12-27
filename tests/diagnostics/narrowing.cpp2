@@ -1,0 +1,6 @@
+// expect-error: 4:18 [narrowing-conversion]
+main: () = {
+    big: i64 = std::numeric_limits<i64>::max();
+    small: i32 = big;
+    std::cout << small << big;
+}

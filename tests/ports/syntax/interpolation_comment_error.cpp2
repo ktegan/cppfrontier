@@ -1,0 +1,14 @@
+// Source: expressions.md "Capture in string interpolation": an interpolation
+// `(...)$` is text of the string that spells an expression. A comment in it
+// is not allowed (interpolation_comment_paren_error for one holding a `)`),
+// and a `$` in it captures the expression before it, so one with none
+// captures nothing.
+// expect-error: (11,19): error: a comment is not allowed in a string interpolation '(...)$', which is text of the string
+// expect-error: (12,19): error: a comment is not allowed in a string interpolation '(...)$', which is text of the string
+// expect-error: (13,20): error: a '$' capture must follow the expression it captures
+main: () = {
+    x := 1;
+    std::cout << "(x /* note */ + 1)$\n";
+    std::cout << "(x // note)$\n";
+    std::cout << "($)$\n";
+}

@@ -1,0 +1,25 @@
+// Source: safety.md "Integer division by zero": a `/`, `%`, `/=` or `%=`
+// whose divisor is the literal 0, possibly parenthesized or negated, and
+// whose numerator is of a known integer type is rejected, since the
+// division's check would fail. A numerator of another type, as a class
+// with its own `/` (`division_declared_operators` port), is left to the
+// check. Upstream checks these only at run time.
+// errors-from: clang
+// expect-error: 'x / 0' divides an integer by zero
+// expect-error: 'x % (0)' divides an integer by zero
+// expect-error: 'u / -0' divides an integer by zero
+// expect-error: 'n / 0x0' divides an integer by zero
+// expect-error: 'x /= 0' divides an integer by zero
+// expect-error: 'this.m %= 0u' divides an integer by zero
+U: type == u32;
+S: type = {
+    m: int = 1;
+    f: (inout this) = { this.m %= 0u; }
+}
+main: () = {
+    x: int = 5;
+    u: U = 3u;
+    n := 4;
+    std::cout << x / 0 << x % (0) << u / -0 << n / 0x0 << x / 1 << "\n";
+    x /= 0;
+}

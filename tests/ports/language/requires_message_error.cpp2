@@ -1,0 +1,46 @@
+// The message of `requires C else "message"` (docs/LANGUAGE.md, Templates and
+// packs) ends the error of a call or use that fails `C`, whichever form it has:
+// a function call, a member or UFCS call, a construction, and a type template,
+// variable template or alias; one of each overload whose clause fails.
+// errors-from: clang
+// expect-error: no 'half' accepts these arguments: half takes an "integer"; half takes a float
+// expect-error: no 'f' can be called as 'obj.f(...)' or 'f(obj, ...)', where the object is 'S' and the arguments are (std::string): f takes an integer
+// expect-error: no 'g<std::string>' can be called as 'obj.g<std::string>(...)' or 'g<std::string>(obj, ...)', where the object is 'S' and the arguments are none: g<T> needs an integer
+// expect-error: where the object is 'std::string' and the arguments are none: half takes an "integer"; half takes a float
+// expect-error: no constructor of 'S' accepts these arguments: S is made of an integer
+// expect-error: 'box' cannot have these template arguments: a box holds an integer
+// expect-error: 'zero' cannot have these template arguments: zero is an integer
+// expect-error: 'same' cannot have these template arguments: same names an integer
+// expect-error: no 'area' accepts these arguments: area takes integers
+#include <concepts>
+#include <string>
+#include "requires_message_error.h2"
+
+half: <T> (x: T) -> T requires std::integral<T> else "half takes an \"integer\"" = x;
+half: <T> (x: T) -> T requires std::floating_point<T> else "half takes a float" = x;
+half: <T> (x: T, y: T) -> T requires std::integral<T> else "not this one" = x;
+S: type = {
+    operator=: <T> (out this, x: T) requires std::integral<T> else "S is made of an integer" = { _ = x; }
+    f: <T> (this, x: T) requires std::integral<T> else "f takes an integer" = { _ = x; }
+    g: <T> (this) requires std::integral<T> else "g<T> needs an integer" = { }
+}
+box: <T> type requires std::integral<T> else "a box holds an integer" = { v: T = (); }
+zero: <T> const T requires std::integral<T> else "zero is an integer" = 0;
+same: <T> type requires std::integral<T> else "same names an integer" == T;
+
+main: () = {
+    s: std::string = "a";
+    _ = half(s);
+    t: S = 1;
+    t.f(s);
+    t.g<std::string>();
+    _ = s.half();
+    u: S = s;
+    _ = u;
+    b: box<std::string> = ();
+    _ = b;
+    _ = zero<std::string>;
+    n: same<std::string> = "b";
+    _ = n;
+    _ = area(s, s);
+}

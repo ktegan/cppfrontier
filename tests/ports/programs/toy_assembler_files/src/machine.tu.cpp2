@@ -1,0 +1,70 @@
+// Runs a program on a machine until halt, a fault or the step limit.
+#include "vm/machine.h2"
+
+operand_value: (m: vm::machine, a: isa::operand) -> i64 = {
+    if a.is_reg() { return m.regs[a.reg()]; }
+    return a.imm();
+}
+
+execute: (inout m: vm::machine, p: isa::program, max_steps: int) -> vm::fault = {
+    while 0 <= m.pc && m.pc < p.ssize() {
+        if m.steps == max_steps { return vm::fault::step_limit; }
+        m.steps++;
+        ins := p[m.pc];
+        m.pc++;
+        op := ins.op;
+        if isa::is_jump(op) || op == isa::opcode::ret || op == isa::opcode::halt {
+            target := 0;
+            if !ins.args.empty() { target = cpp2::unchecked_narrow<int>(operand_value(m, ins.args[0])); }
+            if op == isa::opcode::halt { return vm::fault::none; }
+            else if op == isa::opcode::jmp { m.pc = target; }
+            else if op == isa::opcode::jz { if m.zero { m.pc = target; } }
+            else if op == isa::opcode::jnz { if !m.zero { m.pc = target; } }
+            else if op == isa::opcode::jlt { if m.less { m.pc = target; } }
+            else if op == isa::opcode::call {
+                if m.stack.ssize() == vm::machine::stack_limit { return vm::fault::stack_overflow; }
+                m.stack.push_back(m.pc);
+                m.pc = target;
+            }
+            else if op == isa::opcode::ret {
+                if m.stack.empty() { return vm::fault::stack_underflow; }
+                m.pc = cpp2::unchecked_narrow<int>(m.stack.back());
+                m.stack.pop_back();
+            }
+            continue;
+        }
+        if op == isa::opcode::push || op == isa::opcode::out {
+            v := operand_value(m, ins.args[0]);
+            if op == isa::opcode::out { m.output.push_back(v); }
+            else {
+                if m.stack.ssize() == vm::machine::stack_limit { return vm::fault::stack_overflow; }
+                m.stack.push_back(v);
+            }
+            continue;
+        }
+        if !ins.args[0].is_reg() { return vm::fault::bad_operand; }
+        dst := ins.args[0].reg();
+        if op == isa::opcode::pop {
+            if m.stack.empty() { return vm::fault::stack_underflow; }
+            m.regs[dst] = m.stack.back();
+            m.stack.pop_back();
+            continue;
+        }
+        src := operand_value(m, ins.args[1]);
+        (inout r := m.regs[dst]) {
+            if op == isa::opcode::mov { r = src; }
+            else if op == isa::opcode::add { r += src; }
+            else if op == isa::opcode::sub { r -= src; }
+            else if op == isa::opcode::mul { r *= src; }
+            else if op == isa::opcode::div || op == isa::opcode::mod {
+                if src == 0 { return vm::fault::div_zero; }
+                if op == isa::opcode::div { r /= src; } else { r %= src; }
+            }
+            else if op == isa::opcode::cmp {
+                m.zero = r == src;
+                m.less = r < src;
+            }
+        }
+    }
+    return vm::fault::none;
+}

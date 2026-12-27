@@ -1,0 +1,11 @@
+// cppfrontier: rejects `type` alone after `is`, since it only marks the type-id
+//   after it.
+// upstream: takes it as the name of a type, and emits `cpp2::impl::is<type>(x)`.
+// expect-error: 'type' marks the dependent type-id after it
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << (x is type) << "\n";
+}

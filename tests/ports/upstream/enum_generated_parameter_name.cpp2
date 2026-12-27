@@ -1,0 +1,7 @@
+// cppfrontier: prints b. A generated parameter that would hide the type's name `s` is
+//   renamed.
+// upstream: rejects its own generated function, whose parameter is `s` too.
+// upstream-error: use 's.' to refer to an object member
+#include <iostream>
+s: @enum type = { a; b; }
+main: () = { std::cout << s::b.to_string() << "\n"; }

@@ -1,0 +1,11 @@
+// cppfrontier: prints 2. A string with interpolations is one operand, here the
+//   object of a call.
+// upstream: emits a concatenation without parentheses, so the call is on its last
+//   piece.
+// upstream-cpp1-error: request for member
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << "a(x)$".size() << "\n";
+}

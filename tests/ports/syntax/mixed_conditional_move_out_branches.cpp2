@@ -1,0 +1,24 @@
+// Source: LANGUAGE.md "`#if` branches": a declaration in an `#elif` or
+// `#else` branch moves out of it to before an earlier declaration that needs
+// it, inside copies of the directives that enter the branch, as does one of
+// each branch: `Inner` before `Outer`, and the `#else` branch's `scale` before
+// `Frame`.
+#include <iostream>
+#define LEVEL 2
+Outer: type = { public inner: Inner = (); }
+Frame: type = { public s: int = scale; }
+#if LEVEL > 2
+Inner: type = { public x: int = 3; }
+#elif LEVEL > 1
+Inner: type = { public x: int = 2; }
+#else
+Inner: type = { public x: int = 1; }
+#endif
+#if LEVEL > 5
+scale: int == 50;
+#else
+scale: int == 5;
+#endif
+main: () = {
+    std::cout << Outer().inner.x << " " << Frame().s << "\n";
+}

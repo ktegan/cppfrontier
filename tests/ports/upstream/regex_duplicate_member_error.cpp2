@@ -1,0 +1,7 @@
+// cppfrontier: rejects two regular expressions with one name.
+// upstream: prints 1. It keeps the last one.
+// expect-error: Type can only contain one regular expression named 'regex_a'
+// upstream-output: 1
+#include <iostream>
+S: @regex type = { regex_a := "a"; regex_a := "b"; }
+main: () = { s: S = (); std::cout << s.regex_a.search("b").matched << "\n"; }

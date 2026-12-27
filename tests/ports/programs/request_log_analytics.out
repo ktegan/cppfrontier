@@ -1,0 +1,29 @@
+parsed 10 entries, rejected 2
+-- problems, newest first --
+02:00:00.500 ERROR api  upstream timeout
+02:00:00.001 WARN  api  retrying upstream
+01:00:00.250 ERROR db   deadlock detected
+00:00:02.100 WARN  db   slow query
+-- services --
+api   n=4 avg=11475us worst=31ms errors=1
+auth  n=3 avg=926us worst=1ms errors=0
+db    n=3 avg=55300us worst=120ms errors=1
+p50 = 2700us
+p90 = 45000us
+p99 = 45000us
+-- hourly --
+hour 0: 3 ###
+hour 1: 4 ####
+hour 2: 3 ###
+-- slowest --
+db deadlock detected 120000us
+db slow query 45000us
+api upstream timeout 31000us
+-- gaps over 1s --
+00:00:02.100 -> 01:00:00.000: 3597s
+01:00:01.000 -> 01:00:02.500: 1s
+01:00:02.500 -> 02:00:00.001: 3597s
+02:00:00.500 -> 02:01:00.000: 59s
+info latency total 9400us
+services: auth db api
+login_okGET_/itemsGET_/items/7login_okvacuum_done

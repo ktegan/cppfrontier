@@ -1,0 +1,15 @@
+// The types of metafunction_header_types.cpp2's members.
+hm: namespace = {
+    locked: type = {
+        public n: int = 0;
+        operator=: (out this) = { }
+    }
+    guarded: @noncopyable type = { public v: int = 0; }
+    lock_t: type == std::mutex;
+    loose: @partially_ordered_value type = { public d: double = 0.0; }
+    real: type == double;
+    key: @hashable @value type = {
+        public k: int = 1;
+        operator=: (out this, v: int) = { k = v; }
+    }
+}

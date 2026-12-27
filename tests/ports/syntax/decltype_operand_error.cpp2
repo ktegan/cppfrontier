@@ -1,0 +1,14 @@
+// Source: Cpp2's `decltype(e)` holds an expression, which is checked as any
+// other: a statement keyword or a missing operand in it is reported where it
+// is written, in a declared type, a template argument and a return type.
+// expect-error: (9,17): error: 'do' begins a statement, not an expression
+// expect-error: (10,29): error: 'while' begins a statement, not an expression
+// expect-error: (11,19): error: '+' is not part of an expression - is an operand missing?
+// expect-error: (13,19): error: 'if' begins a statement, not an expression
+f: () = {
+    a: decltype(do) = 1;
+    b: std::vector<decltype(while)> = ();
+    c: decltype(1 + ) = 1;
+}
+g: () -> decltype(if) = 1;
+main: () = { }

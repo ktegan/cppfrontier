@@ -1,0 +1,37 @@
+// Experiment trait, a Rust pattern: a writer trait that extends std::string,
+// and decorators over any writer. The trait's functions are found on a
+// template parameter it constrains, without a using-declaration.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+io: namespace = {
+    Write: @trait type = {
+        write: (inout this, s: std::string);
+        write_line: (inout this, s: std::string) = { write(s); write("\n"); }
+        write_all: (inout this, a: std::string, b: std::string) = { this.write_line(a); this.write_line(b); }
+    }
+    StringWrite: @impl<Write, std::string> type = {
+        write: (inout self: std::string, s: std::string) = { self += s; }
+    }
+    Counting: @copyable @impl<Write> <W: Write> type = {
+        public inner: W;
+        public bytes: i64 = 0;
+        operator=: (out this, copy w: W) = { inner = w; }
+        write: (inout this, s: std::string) = { bytes += s.ssize(); inner.write(s); }
+    }
+    Tee: @copyable @impl<Write> <A: Write, B: Write> type = {
+        public a: A;
+        public b: B;
+        operator=: (out this, copy x: A, copy y: B) = { a = x; b = y; }
+        write: (inout this, s: std::string) = { a.write(s); b.write("[" + s + "]"); }
+    }
+}
+hello: <W: io::Write> (inout w: W) = { w.write_line("hello"); w.write_all("a", "b"); }
+main: () = {
+    s: std::string = "> ";
+    hello(s);
+    std::cout << s;
+    t := io::Counting(io::Tee(std::string(""), std::string("")));
+    hello(t);
+    std::cout << t.bytes << " " << t.inner.b;
+}

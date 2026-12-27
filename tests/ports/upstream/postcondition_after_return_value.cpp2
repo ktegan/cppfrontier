@@ -1,0 +1,13 @@
+// cppfrontier: prints 1. A postcondition is checked after the `return` statement's
+//   value is computed, so it sees the effect of `bump()`.
+// upstream: checks it before the value is computed, when `n` is still 0.
+// upstream-failure: Contract violation
+#include <iostream>
+n: int = 0;
+bump: () -> int = { n++; return n; }
+f: () -> int
+    post(n == 1)
+= {
+    return bump();
+}
+main: () = { std::cout << f() << "\n"; }

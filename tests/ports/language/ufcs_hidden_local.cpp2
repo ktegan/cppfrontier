@@ -1,0 +1,72 @@
+// Source: expressions.md (UFCS) and function expressions in functions.md.
+// Exercises: a UFCS call `x.f()` in a function expression, where `f` is also
+// a local, a parameter or a statement parameter of an enclosing function.
+// The function expression cannot name that local, so the call is the member
+// call `x.f()`; upstream emits `CPP2_UFCS(f)(x)`, whose free-call test names
+// the local and fails as "not captured". With template arguments, as for a
+// call `f := y.f<T>()` in the initializer of `f`, it is `x.template f<T>()`,
+// since `x` may be dependent. A namespace-scope object or a data member is
+// not such a local: a function expression names it, so `x.f()` stays UFCS.
+#include <functional>
+#include <iostream>
+#include <string>
+#include <vector>
+
+box: @value type = {
+    public items: std::vector<int> = ();
+    size: (this) -> int = unchecked_narrow<int>(items.ssize());
+    total: (this) -> int = {
+        sum := 0;
+        for items do (i) sum += i;
+        return sum;
+    }
+}
+
+report: (b: box, total: int) = {
+    show := :(x: box) = std::cout << x.size() << " " << x.total() << "\n";
+    show(b);
+    std::cout << total << "\n";
+}
+
+wrapper: @value type = {
+    pick: <T> (this) -> T = T(1);
+    other: <T> (this) -> T = T(2);
+}
+
+triple: std::function<int(int)> = :(x: int) -> int = x * 3;
+
+adder: @value type = {
+    public add: std::function<int(int)> = :(x: int) -> int = x + 100;
+    run: (this, n: int) -> int = {
+        each := :(x: int) -> int = x.add() + x.triple();
+        return each(n);
+    }
+}
+
+picks: <W> (w: W) -> int = {
+    pick := w.pick<int>();
+    other := 10;
+    generic := :(x) -> int = x.other<int>() + x.pick<int>();
+    typed := :(x: W) -> int = x.other<int>();
+    return pick + other + generic(w) + typed(w);
+}
+
+main: () = {
+    b: box = ();
+    b.items = (1, 2, 3);
+    size := b.size();
+    print := :() = std::cout << b$.size() << " " << b$.total() << "\n";
+    print();
+    nested := :(x: box) -> int = {
+        inner := :(y: box) -> int = y.size() * 10;
+        return inner(x) + x.size();
+    };
+    std::cout << nested(b) << " " << size << "\n";
+    report(b, 7);
+    (copy total := 0) while total < 2 next total++ {
+        each := :(x: box) -> int = x.total();
+        std::cout << each(b) + total << "\n";
+    }
+    std::cout << picks(wrapper()) << "\n";
+    std::cout << adder().run(2) << "\n";
+}

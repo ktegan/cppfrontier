@@ -1,0 +1,83 @@
+// Experiment trait: a trait has associated types, bounded by a trait or a
+// concept. An implementation declares each, and generic code names it 'B::Item'.
+// flags: -experiment=trait
+#include <concepts>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+Show: @trait type = { show: (this) -> std::string; }
+Show_int: @impl<Show, int> type = { show: (i: int) -> std::string = "i(i)$"; }
+Bag: @trait type = {
+    Item: Show;
+    Key: std::integral;
+    get: (this) -> Item;
+    key: (this) -> Key;
+    text: (this) -> std::string = get().show() + ":" + std::to_string(key());
+}
+// The associated types of the trait it requires are its own.
+Twin: @trait type = {
+    this: Bag;
+    twice: (this) -> std::vector<Item> = (get(), get());
+}
+One: @impl<Bag> @impl<Twin> @basic_value type = {
+    Item: type == int;
+    Key: type == u8;
+    get: (this) -> int = 5;
+    key: (this) -> u8 = 7;
+}
+Two: @impl<Bag> @impl<Twin> @basic_value type = {
+    Item: @impl<Show> @basic_value type = {
+        public v: int = 1;
+        show: (this) -> std::string = "It(v)$";
+    }
+    Key: type == long;
+    get: (this) -> Item = Item();
+    key: (this) -> Key = 9;
+}
+Bag_string: @impl<Bag, std::string> type = {
+    Item: type == int;
+    Key: type == int;
+    get: (s: std::string) -> int = unchecked_narrow<int>(s.ssize());
+    key: (_: std::string) -> int = 0;
+}
+// A trait may bound its associated type with itself.
+Node: @trait type = {
+    Child: Node;
+    child: (this) -> Child;
+    level: (this) -> int;
+    below: (this) -> int = child().level();
+}
+Leaf: @impl<Node> @basic_value type = {
+    Child: type == Leaf;
+    child: (this) -> Leaf = Leaf();
+    level: (this) -> int = 4;
+}
+describe: <B: Bag> (b: B) -> std::string = {
+    x: B::Item = b.get();
+    k := B::Key(3);
+    assert(std::same_as<decltype(k), B::Key>);
+    return x.show() + "," + std::to_string(k) + "," + std::to_string(sizeof(B::Key));
+}
+count: <T: Twin> (t: T) -> int = {
+    v: std::vector<T::Item> = t.twice();
+    for v do (x) { std::cout << x.show() << " "; }
+    return unchecked_narrow<int>(v.ssize());
+}
+largest: <B: Bag> (_: B) -> B::Key = std::numeric_limits<B::Key>::max();
+depth: <N: Node> (n: N) -> int = {
+    c: N::Child = n.child();
+    d: N::Child::Child = c.child();
+    return c.level() + d.below();
+}
+main: () = {
+    std::cout << One().text() << " " << Two().text() << "\n";
+    std::cout << describe(One()) << " " << describe(Two()) << "\n";
+    std::cout << describe(:std::string = "abc") << " " << largest(One()) as int << "\n";
+    std::cout << count(One()) << count(Two()) << "\n";
+    // The associated type of a type that has no member 'Item'.
+    i: Bag_Item<std::string> = 3;
+    std::cout << i << " " << depth(Leaf()) << "\n";
+    d: dyn_Twin<int, u8> = One();
+    std::cout << d.text() << " " << d.twice().ssize() << "\n";
+}

@@ -1,0 +1,18 @@
+// Check use-after-move (docs/language/use-after-move.md): a later operand of a
+// condition reads what an earlier one moved, through the condition's binding.
+// Upstream cppfront reports nothing.
+// errors-from: clang
+// expect-error: (17,8): error: v is moved and used again in the same statement
+#include <iostream>
+#include <string>
+#include <variant>
+
+takes: (move s: std::string) -> bool = {
+    t := move s;
+    return !t.empty();
+}
+
+main: () = {
+    v: std::variant<std::string, int> = "a";
+    if v is std::string as s && takes(move v as std::string) && s.empty() { std::cout << "empty\n"; }
+}

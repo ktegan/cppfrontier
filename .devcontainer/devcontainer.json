@@ -1,0 +1,17 @@
+{
+  "name": "cppfrontier",
+  "image": "ghcr.io/ktegan/cppfrontier:latest",
+  "remoteUser": "ubuntu",
+  "customizations": {
+    "vscode": {
+      "extensions": ["elazarcoh.cpp2-syntax", "zsol.vscode-glspc"],
+      "settings": {
+        "glspc.server.command": "cppfrontier-lsp",
+        "glspc.server.languageId": ["cpp2"]
+      }
+    },
+    "codespaces": {
+      "openFiles": ["tests/ports/highlights/sum_types.cpp2"]
+    }
+  }
+}

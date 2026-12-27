@@ -1,0 +1,10 @@
+a(b|c)*d (15 states): "ad"=1 "abd"=1 "abcbcd"=1 "abca"=0 ""=0 [93 epsilon steps]
+[a-z]+@[a-z]+\.(com|org) (29 states): "me@site.com"=1 "x@y.org"=1 "me@site.net"=0 "@a.com"=0 [77 epsilon steps]
+colou?r (15 states): "color"=1 "colour"=1 "colouur"=0 [28 epsilon steps]
+[^0-9]*[0-9][0-9]? (11 states): "abc7"=1 "x42"=1 "123"=0 ""=0 [39 epsilon steps]
+(a*)*b (10 states): "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab"=1 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"=0 [490 epsilon steps]
+.?.?.?x (15 states): "x"=1 "abcx"=1 "abcdx"=0 [76 epsilon steps]
+a(b: unexpected end at 3
+*a: nothing to repeat at 1
+[z-a]: bad range z-a at 4
+a): unexpected ')' at 1

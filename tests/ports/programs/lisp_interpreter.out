@@ -1,0 +1,16 @@
+15
+<lambda/1>
+3628800
+<lambda/0>
+<lambda/0>
+1
+2
+3
+<lambda/2>
+2
+(1 (2 3) (a b))
+error: arity mismatch: want 1, got 2
+error: unbound symbol undefined-thing
+error: missing )
+<lambda/1>
+610

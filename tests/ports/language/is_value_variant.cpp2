@@ -1,0 +1,15 @@
+// Source: expressions.md "is".
+// cppfrontier: compares the held alternative of a `std::variant` with `v` in `x is
+//   (v)`, and a `v` of the variant's own type with the whole variant, `x == v`.
+// upstream: compares the alternative with the variant, which never matches.
+// upstream-output: 0011 0
+#include <iostream>
+#include <string>
+#include <variant>
+main: () = {
+    v: std::variant<int, std::string> = 3;
+    w: std::variant<int, std::string> = 3;
+    s: std::variant<int, std::string> = "3";
+    std::cout << (v is (w)) << (v is (s)) << (v is (3)) << (s is ("3")) << " "
+              << inspect v -> int { is (s) = 2; is (w) = 1; is _ = 0; } << "\n";
+}

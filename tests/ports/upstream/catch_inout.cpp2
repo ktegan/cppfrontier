@@ -1,0 +1,12 @@
+// cppfrontier: a catch parameter may be `inout`.
+// upstream: accepts only `in`.
+// upstream-error: must be an 'in' parameter
+#include <iostream>
+
+main: () = {
+    try { throw(1); }
+    catch (inout e: int) {
+        e++;
+        std::cout << e << "\n";
+    }
+}

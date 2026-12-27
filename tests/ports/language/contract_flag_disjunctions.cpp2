@@ -1,0 +1,30 @@
+// Source: contracts.md "Contract predicates": a contract's flags are each
+// evaluated in order, and its condition is checked only when all of them
+// hold. A flag `a || b` is one flag, also in a postcondition, with captures,
+// and in a constant evaluation of a `==` function.
+report: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "violation: " << msg << "\n";
+}
+grp: cpp2::contract_group = (report);
+
+on: bool == true;
+off: bool == false;
+
+positive: (x: int) -> int pre<grp, off || on>(x > 0, "positive") == x;
+
+checked: (x: int, a: bool, b: bool) -> int
+    pre<grp, a || b>(x > 0, "pre")
+    post<grp, a$ || b$, on>(x < 10, "post")
+= x;
+
+main: () = {
+    assert<grp, on || off>(true, "a condition that holds");
+    assert<grp, off || on>(false, "on");
+    assert<grp, off || off>(false, "both off");
+    assert<grp, on || off, off>(false, "a later flag off");
+    std::cout << checked(-1, false, false) << "\n";
+    std::cout << checked(-2, false, true) << "\n";
+    std::cout << checked(12, true, false) << "\n";
+    std::cout << positive(-3) << "\n";
+    static_assert(positive(4) == 4);
+}

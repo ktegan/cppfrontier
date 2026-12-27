@@ -1,0 +1,14 @@
+// cppfrontier: declares a function after the member function that its signature
+//   evaluates.
+// upstream: declares it with the types, where `u::f` has no definition yet.
+// upstream-cpp1-error: used before its definition
+#include <array>
+#include <iostream>
+
+first: (a: std::array<int, u::f()>) -> int = a[0];
+u: type = { f: () -> int == 2; }
+
+main: () = {
+    a: std::array<int, 2> = (1, 2);
+    std::cout << first(a) << "\n";
+}

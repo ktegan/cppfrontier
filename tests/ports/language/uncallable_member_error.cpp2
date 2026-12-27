@@ -1,0 +1,30 @@
+// Source: written for cppfrontier. `x.f(args)` where `x` has a member `f`
+// that cannot be called so, private, for another number of arguments or for a
+// non-const object, does not call a function `f(x, args)` instead: the call
+// that is meant is written. `x.f(args)` where `x` has no member `f` calls
+// `f(x, args)`, and so does a qualified call, `x.N::f(args)`.
+// errors-from: clang
+// expect-error: (26,20): error: 'counter' has a member 'g' that cannot be called so, and this would call another function 'g' instead - write 'g(x)' to call that function, as 'g(x, y)' for 'x.g(y)'
+// expect-error: (27,20): error: 'counter' has a member 'hidden' that cannot be called so
+// expect-error: (28,20): error: 'counter' has a member 'bump' that cannot be called so
+#include <iostream>
+counter: type = {
+    public n: int = 1;
+    g: (inout this) -> int = 20;
+    bump: (inout this) -> int = { n++; return n; }
+    private hidden: (this) -> int = 3;
+    operator=: (out this) = { }
+}
+g: (c: counter, k: int) -> int = c.n + k;
+hidden: (c: counter) -> int = c.n;
+bump: (c: counter) -> int = c.n;
+other: (c: counter) -> int = c.n;
+N: namespace = { g: (c: counter, k: int) -> int = c.n - k; }
+main: () = {
+    x: counter = ();
+    y: const counter = ();
+    std::cout << x.g(5) << "\n";
+    std::cout << x.hidden() << "\n";
+    std::cout << y.bump() << "\n";
+    std::cout << x.other() << x.N::g(5) << "\n";
+}

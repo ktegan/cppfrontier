@@ -1,0 +1,12 @@
+// cppfrontier: prints 5. A pack of function pointers is a pack.
+// upstream: drops the pack's name.
+// upstream-cpp1-error: fs
+// upstream-cpp1-error: was not declared in this scope
+#include <iostream>
+
+inc: (x: int) -> int = x + 1;
+sum: (fs...: *(x: int) -> int) -> int = (0 + ... + fs(1));
+
+main: () = {
+    std::cout << (sum(inc&, inc&) + 1) << "\n";
+}

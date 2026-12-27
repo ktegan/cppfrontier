@@ -1,0 +1,15 @@
+// cppfrontier: a `@union` alternative may have a pointer type.
+// upstream: generates `sizeof(* const char)`, which it does not parse.
+// upstream-error: while applying @union - parse failed
+#include <iostream>
+
+value: @union type = {
+    n: int;
+    s: *const char;
+}
+
+main: () = {
+    v: value = ();
+    v.set_s("text");
+    std::cout << v.s() << "\n";
+}

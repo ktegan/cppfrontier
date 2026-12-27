@@ -1,0 +1,41 @@
+// Source: objects.md "unique.new<T>": `new<T>(v)`, `unique.new<T>(v)` and
+// `shared.new<T>(v)` initialize a `T` from one value as `x: T = v` does: a
+// `v` that is a `T`, or of a class derived from `T`, is copied or moved
+// rather than made the one element of `std::vector<std::any>`, while a value
+// of another type and a list are still braced. Upstream makes a one-element
+// vector.
+#include <any>
+#include <vector>
+#include <memory>
+#include <iostream>
+anys: type == std::vector<std::any>;
+derived: type = {
+    this: anys = (1, 2, 3, 4);
+    operator=: (out this) = { }
+}
+counter: type = {
+    public copies: int = 0;
+    public moves: int = 0;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { copies = that.copies + 1; moves = that.moves; }
+    operator=: (out this, move that) = { copies = that.copies; moves = that.moves + 1; }
+}
+make: () -> counter = ();
+main: () = {
+    v: anys = (1, 2, 3);
+    d: derived = ();
+    p := new<anys>(v);
+    q := unique.new<anys>(v);
+    r := shared.new<anys>(v);
+    s := shared.new<const anys>(v);
+    t := unique.new<anys>(d);
+    std::cout << p*.size() << q*.size() << r*.size() << s*.size() << t*.size() << "\n";
+    e := unique.new<anys>(1);
+    f := shared.new<anys>(1, 2);
+    g := unique.new<std::vector<anys>>(v);
+    std::cout << e*.size() << f*.size() << g*.size() << "\n";
+    c: counter = ();
+    h := unique.new<counter>(c);
+    i := shared.new<counter>(make());
+    std::cout << h*.copies << h*.moves << " " << i*.copies << i*.moves << " " << c.copies << "\n";
+}

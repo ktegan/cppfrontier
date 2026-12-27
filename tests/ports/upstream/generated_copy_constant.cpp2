@@ -1,0 +1,11 @@
+// cppfrontier: compiles. The copy and move constructors that a metafunction generates
+//   are `= default`, so they are constexpr here.
+// upstream: defines them memberwise and not constexpr.
+// upstream-cpp1-error: call to non-
+#include <iostream>
+pt: @copyable type = {
+    public x: int = 0;
+    operator=: (out this) == { }
+    copied: () -> int == { a: pt = (); b: pt = a; return b.x; }
+}
+main: () = { static_assert(pt::copied() == 0); }

@@ -1,0 +1,6 @@
+// cppfrontier: prints 1. Group positions count from the start of the string.
+// upstream: prints 0. They count from the start position.
+// upstream-output: 0
+#include <iostream>
+S: @regex type = { regex := R"(b)"; }
+main: () = { s: S = (); std::cout << s.regex.search("ab", 1u).group_start(0) << "\n"; }

@@ -1,0 +1,12 @@
+// Source: expressions.md "Function expressions" and "Member calls": a capture
+// takes the whole postfix expression before its `$`, a `..` member call
+// included, in a function expression's body, an interpolation and a
+// postcondition.
+check: (inout s: std::string) post(s..size() == s..size()$ + 1) = { s += "!"; }
+main: () = {
+    s: std::string = "abcd";
+    f := :() = s..size()$ * 10;
+    g := :() -> std::string = "(s..size()$)$ (s$..size())$";
+    check(s);
+    std::cout << f() << " " << g() << " " << s << "\n";
+}

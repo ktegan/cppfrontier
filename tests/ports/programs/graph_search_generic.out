@@ -1,0 +1,21 @@
+A -> A: 0 via A
+A -> B: 4 via AB
+A -> C: 2 via AC
+A -> D: 9 via ACED
+A -> E: 5 via ACE
+A -> F: 20 via ACEDF
+roads has cycle: 1
+  (A* expanded 32 vertices)
+A* cost 15, path length 16
+  *****#**
+  ...#*#*.
+  ...#*#*.
+  ...#*#*.
+  ...#***.
+  ........
+unreachable found: 0
+levels: 4, first with a vertex > 10: 3
+ints has cycle after back edge: 1
+int 3
+text 'hi'
+cell (2,5)

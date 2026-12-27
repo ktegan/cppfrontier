@@ -1,0 +1,2 @@
+#include "b.h2"
+expr: type = { public n: int = 1; }

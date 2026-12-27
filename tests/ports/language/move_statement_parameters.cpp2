@@ -1,0 +1,27 @@
+// Source: functions.md "Loops" and declarations.md "From functions to local scopes".
+// cppfrontier: passes statement and loop parameters as function parameters are, so a
+//   deduced `move` parameter takes an rvalue: an explicit `(move x)`, a
+//   prvalue element, or an element of `std::views::as_rvalue`. An lvalue there does
+//   not compile.
+// upstream: rejects `move` statement parameters.
+// upstream-error: parameters scoped to a block/statement must be
+// It reads values that were moved from, to show what a move leaves.
+// flags: -no-use-after-move
+#include <iostream>
+#include <ranges>
+#include <string>
+#include <vector>
+
+main: () = {
+    s: std::string = "abc";
+    (move u := (move s)) { w := move u; std::cout << w << " " << s.size() << "\n"; }
+    t: std::string = "last";
+    (move u := (move t)) { w := u; std::cout << w << "\n"; }
+    v: std::vector<std::string> = ("x", "y");
+    taken: std::vector<std::string> = ();
+    for v | std::views::as_rvalue do (move e) { taken.push_back(move e); }
+    std::cout << taken[0] << taken[1] << " " << v[0].size() << "\n";
+    n := 0;
+    for std::views::iota(1, 4) next n++ do (move i) { std::cout << i; }
+    std::cout << " " << n << "\n";
+}

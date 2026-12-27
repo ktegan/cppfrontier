@@ -1,0 +1,12 @@
+// cppfrontier: prints 3. A default argument that holds a UFCS call compiles in a
+//   type.
+// upstream: emits a lambda whose template head has a comma, at which GCC ends the
+//   default argument.
+// upstream-cpp1-error: at end of input
+#include <cstring>
+#include <iostream>
+S: type = {
+    operator=: (out this) = { }
+    f: (this, copy n: std::size_t = "abc".strlen()) -> std::size_t = n;
+}
+main: () = { s: S = (); std::cout << s.f() << "\n"; }

@@ -1,0 +1,14 @@
+// Source: written for cppfrontier (metamorphic: a function moved into a type).
+// A member's default list `= ()` or `= (7, 8, 9)` constructs its declared
+// type, here one whose template argument holds a UFCS call, a lambda in Cpp1;
+// the default argument is parenthesized, as one with a UFCS call is, since
+// GCC ends a default argument in a class at the lambda's `, bool IsNothrow =`.
+C: type = { csize: (this) -> std::size_t == 3; }
+N: type = {
+    sized: (this, x: std::array<int, C().csize()> = ()) -> std::size_t = x.size();
+    first: (this, x: std::array<int, C().csize()> = (7, 8, 9)) -> int = x[0];
+}
+main: () = {
+    n: N = ();
+    std::cout << n.sized() << " " << n.first() << "\n";
+}

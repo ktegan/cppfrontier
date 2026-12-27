@@ -1,0 +1,10 @@
+// cppfrontier: prints 1. A template argument may be a typed value whose type and
+//   list hold commas.
+// upstream: does not read the argument list, and emits comparisons.
+// upstream-cpp1-error: unresolved overloaded function type
+#include <array>
+#include <iostream>
+
+first: <V: std::array<int, 3>> () -> int = V[0];
+
+main: () = { std::cout << first<:std::array<int, 3> = (1, 2, 3)>() << "\n"; }

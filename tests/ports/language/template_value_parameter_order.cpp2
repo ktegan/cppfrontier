@@ -1,0 +1,20 @@
+// Source: templates in functions.md and types.md: a value template
+// parameter's type and default value are evaluated where a function or
+// variable template is declared, so `<V: later_t>` and `<N: int =
+// sizeof(later_t)>` need `later_t` complete, and the declaration follows its
+// definition; a pointer `<P: *const later_t>` does not.
+mk: <V: later_t> () -> int = V.k;
+mk3: <N: int = sizeof(later_t)> () -> int = N;
+mk5: <N: int = alignof(later_t) + later_t::z> () -> int = N;
+vt: <V: later_t> int == V.k + 1;
+holder: type = {
+    f: <V: later_t> () -> int = V.k * 10;
+    g: <N: int = sizeof(later_t)> () -> int = N;
+}
+mkp: <P: * const later_t> () -> int = P*.k;
+later_t: @struct type = { k: int = 3; z: int == 2; }
+g_obj: later_t = ();
+main: () = {
+    std::cout << mk<later_t(4)>() << mk3() << mk5() << vt<later_t(5)> << "\n";
+    std::cout << holder::f<later_t(6)>() << holder::g() << mkp<g_obj&>() << "\n";
+}

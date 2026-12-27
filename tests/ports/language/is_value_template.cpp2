@@ -1,0 +1,19 @@
+// Source: expressions.md "is": `x is C` for a template `C` tests whether `x`
+// is a specialization of `C`, here also for a template of values only,
+// as a type subject and in an inspect. Upstream's runtime takes only
+// templates of types and of a type and one value.
+Val: <N: int> type = { }
+Two: <N: int, M: bool> type = { }
+Box: <T> type = { }
+kind: <T> (x: T) -> std::string = inspect x -> std::string {
+    is Val = "val";
+    is Two = "two";
+    is Box = "box";
+    is _ = "other";
+};
+main: () = {
+    v: Val<3> = ();
+    t: Two<1, true> = ();
+    std::cout << (v is Val) << (t is Two) << (v is Two) << (Val<2> is Val) << (Box<int> is Val) << (5 is Val) << "\n";
+    std::cout << kind(v) << " " << kind(t) << " " << kind(Box<int>()) << " " << kind(1) << "\n";
+}

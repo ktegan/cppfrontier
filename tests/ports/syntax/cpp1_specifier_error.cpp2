@@ -1,0 +1,35 @@
+// Source: declarations.md "Unified declarations": every declaration is
+// written `name : kind = statement`, so a Cpp1 specifier before the name is
+// reported with the Cpp2 spelling, at namespace, type and function scope, and
+// after an access specifier, and before a base, which is never virtual; the
+// declaration after it is read on, so its own errors are reported too.
+// expect-error: (18,5): error: 'constexpr' is not Cpp2 - '==' declares a compile-time constant or function, as 'x: int == 1;'
+// expect-error: (19,5): error: 'inline' is a Cpp1 specifier, which a Cpp2 declaration does not take
+// expect-error: (22,5): error: 'virtual' is written on a member function's 'this' parameter, as 'f: (virtual this)'
+// expect-error: (23,12): error: 'override' is written on a member function's 'this' parameter, as 'f: (override this)'
+// expect-error: (24,5): error: a constructor is explicit unless its 'this' is 'implicit', as 'operator=: (implicit out this, x: int)'
+// expect-error: (25,5): error: 'mutable' is a Cpp1 specifier, which a Cpp2 declaration does not take
+// expect-error: (28,5): error: a base 'this: Base' is not virtual - Cpp2 has no virtual bases
+// expect-error: (29,5): error: 'mutable' is a Cpp1 specifier, which a base 'this: Base' does not take
+// expect-error: (32,5): error: 'const' is part of a type, written after the ':', as 'x: const int'
+// expect-error: (33,5): error: 'final' is written on a type after its ':', as 'S: final type', or on a member function's 'this' parameter, as 'f: (final this)'
+// expect-error: (34,5): error: 'volatile' is part of a type, written after the ':', as 'z: volatile _ = value'
+N: namespace = {
+    constexpr k: int == 1;
+    inline f: () -> int = k;
+}
+B: type = {
+    virtual g: (this) -> int = 1;
+    public override h: (this) -> int = 2;
+    explicit operator=: (out this, x: int) = { }
+    mutable m: int = 0;
+}
+C: type = {
+    virtual this: B = ();
+    mutable this: std::string = ();
+}
+main: () = {
+    const x: int = 1;
+    final y := x;
+    volatile z: = y;
+}

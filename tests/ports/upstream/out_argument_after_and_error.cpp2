@@ -1,0 +1,13 @@
+// cppfrontier: rejects the read of `n`, since an `out` argument after `&&` may not be
+//   evaluated.
+// upstream: counts it as initializing `n`, and the program reads it uninitialized.
+// expect-error: local variable n is used before it was initialized
+// upstream-failure: Contract violation
+#include <iostream>
+parse: (out n: int) -> bool = { n = 7; return true; }
+main: () = {
+    ok := false;
+    n: int;
+    if ok && parse(out n) { }
+    std::cout << n << "\n";
+}

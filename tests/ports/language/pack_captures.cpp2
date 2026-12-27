@@ -1,0 +1,65 @@
+// Source: expressions.md "Capture" with variadic parameters: a capture of an
+// unexpanded pack, `xs$...` or `(xs + 1)$...`, captures each element, in a
+// function expression and in a postcondition; `sizeof...(xs)$` is one value.
+// Upstream emits a single capture `_0 = xs`, which does not compile. A function
+// expression that does not expand its capture is one element of an expansion
+// around it, `(:() = xs$ * 2;() + ...)`, and captures one element, as upstream.
+// An expansion inside an interpolation, `"((xs$ + ...))$"`, expands the capture.
+// An expansion in another item of the same list, `sizeof...(xs$)` beside
+// `xs$ * 10`, does not expand a capture, and `xs$` and `xs$...` in one function
+// expression are two captures, one element and each element. A comma fold,
+// `(pr(xs$), ...)`, `(..., pr(xs$))` or `(pr(xs$), ..., pr(n$))`, expands a
+// capture in its operand, in code and in an interpolation, `"((shown(xs$ * 3), ...))$"`.
+sum: (xs...: int) -> int = (0 + ... + xs);
+counts: (xs...: int) -> int = {
+    l := :() -> int = sum(xs$...) * 100 + sum((xs + 1)$...) * 10 + sizeof...(xs)$;
+    return l();
+}
+joined: <Ts...: type> (forward xs...: Ts) -> std::string = {
+    l := :() -> std::string = (std::string() + ... + xs$);
+    return l();
+}
+push: (inout v: std::vector<int>, xs...: int)
+    post((0 + ... + xs$) == sum(v[v.ssize()$], v[v.ssize()$ + 1])) = {
+    (v.push_back(xs), ...);
+}
+doubled: (xs...: int) -> int = (:() = xs$ * 2;() + ...);
+each: (xs...: int) = {
+    (:() = { std::cout << xs$ << "(xs$)$"; }(), ...);
+    std::cout << "\n";
+}
+folded: (xs...: int) -> std::string = {
+    l := :() -> std::string = "((xs$ + ...))$ ((... * xs$):>3)$";
+    return l();
+}
+listed: (xs...: int) -> std::vector<int> = (:() = xs$ + 1;()...);
+pr: (args...: _) = { (std::cout << ... << args); std::cout << "|"; }
+element_and_pack: (xs...: int) = {
+    (:() = pr(xs$ * 10, sizeof...(xs$));(), ...);
+    (:() = pr(xs$, xs$...);(), ...);
+    std::cout << "\n";
+}
+shown: (x: int) -> int = { std::cout << x << "|"; return x; }
+comma_folds: (xs...: int) = {
+    n := 7;
+    l := :() = {
+        (pr(xs$), ...);
+        (..., pr(xs$ * 2));
+        (pr(xs$ + 1), ..., pr(n$));
+        std::cout << "((shown(xs$ * 3), ...))$\n";
+    };
+    l();
+}
+main: () = {
+    std::cout << doubled(1, 2, 3) << "\n";
+    each(4, 5);
+    for listed(1, 2) do (x) std::cout << x;
+    std::cout << "\n";
+    std::cout << counts(1, 2) << " " << joined("a", std::string("b")) << "\n";
+    v: std::vector<int> = ();
+    push(v, 3, 4);
+    std::cout << v.ssize() << "\n";
+    std::cout << folded(2, 3) << "\n";
+    element_and_pack(1, 2);
+    comma_folds(1, 2);
+}

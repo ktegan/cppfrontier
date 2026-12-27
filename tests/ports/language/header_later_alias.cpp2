@@ -1,0 +1,15 @@
+// An alias or concept that names a header's declaration before its
+// `#include` line follows that line: a type alias, a namespace alias and a
+// concept; and a using-directive of a header's namespace applies from after
+// that line.
+#include <iostream>
+S: type == shapes::point;
+N: namespace == shapes;
+Point: <T> concept = std::same_as<T, shapes::point>;
+using shapes::_;
+doubled_x: (p: point) -> int = p.x * 2;
+#include "header_later_files/shapes.h2"
+main: () = {
+    s: S = (3);
+    std::cout << s.x << " " << N::scale(s, 2).x << " " << Point<S> << " " << doubled_x(s) << "\n";
+}

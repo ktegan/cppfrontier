@@ -1,0 +1,13 @@
+// cppfrontier: rejects a cycle of declarations that each need another one defined
+//   first, two constants defined from each other or two types that hold each other,
+//   and names the shortest cycle.
+// upstream: emits them in source order.
+// Source: hello-world.md "Order-independent by default".
+// expect-error: no declaration order: 'a' (line 9) needs 'b' (line 10) defined, which needs 'a' (line 9) defined
+// expect-error: no declaration order: 'T' (line 11) needs 'U' (line 12) complete, which needs 'T' (line 11) complete
+// upstream-cpp1-error: was not declared in this scope
+a: int == b + 1;
+b: int == a + 1;
+T: type = { public x: U = (); }
+U: type = { public y: T = (); }
+main: () = { std::cout << a << "\n"; }

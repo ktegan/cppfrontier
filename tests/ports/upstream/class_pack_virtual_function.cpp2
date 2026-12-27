@@ -1,0 +1,18 @@
+// cppfrontier: a parameter pack of the class template's pack has the types `Args`,
+//   so the function is no template and may be virtual.
+// upstream: emits `auto const& ...args`, a member template.
+// upstream-cpp1-error: templates may not be
+#include <iostream>
+
+action: <R, Args...> type = {
+    call: (virtual this, args...: Args) -> R;
+}
+twice: type = {
+    this: action<int, int> = ();
+    call: (override this, x: int) -> int = x * 2;
+}
+
+main: () = {
+    t: twice = ();
+    std::cout << t.call(4) << "\n";
+}

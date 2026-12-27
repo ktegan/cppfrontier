@@ -1,0 +1,35 @@
+// The invalidated-view check (docs/language/invalidated-view.md): what
+// a pointer reaches is one level deeper, so a change there keeps the
+// borrows of the shallower levels: a vector a smart pointer member owns
+// stays where it is when it grows, and writing an element through a
+// pointer keeps the borrows of the elements.
+#include <iostream>
+#include <memory>
+#include <vector>
+
+struct boxed {
+    std::unique_ptr<std::vector<int>> p = std::make_unique<std::vector<int>>(2, 0);
+    std::vector<int>* raw() { return p.get(); }
+    int& first() { return (*p)[0]; }
+    void add(int x) { p->push_back(x); }
+    void write(int x) { (*p)[0] = x; }
+};
+
+void write(std::vector<int>* v, int x) { (*v)[0] = x; }
+
+main: () = {
+    b: boxed = ();
+    e := b.first()&;
+    r := b.raw();
+    b.write(1);
+    std::cout << e* << "\n";
+    b.add(2);
+    std::cout << r*.size() << "\n";
+    v: std::vector<int> = (1, 2);
+    f := v[1]&;
+    write(v&, 3);
+    p := v&;
+    pp := p&;
+    pp**[1] = 4;
+    std::cout << f* << " " << v[0] << "\n";
+}

@@ -1,0 +1,10 @@
+// cppfrontier: prints 1. `x<y>>1` is `x < (y >> 1)`, whatever its spacing.
+// upstream: reads the `<` that touches `x` as the start of a template argument list.
+// upstream-cpp1-error: expected primary-expression before
+#include <iostream>
+
+main: () = {
+    x: int = 1;
+    y: int = 4;
+    std::cout << (x<y>>1) << "\n";
+}

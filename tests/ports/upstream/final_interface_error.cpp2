@@ -1,0 +1,6 @@
+// cppfrontier: rejects a `final` interface, which nothing could implement.
+// upstream: accepts it.
+// expect-error: an interface cannot be final
+// upstream-output:
+A: @interface final type = { f: (this) -> int; }
+main: () = { }

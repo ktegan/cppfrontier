@@ -1,0 +1,9 @@
+size 7, inserted again 0
+car=30 ca=-1 zebra=-1
+with prefix car: car=30 card=4 care=4 cart=4
+with prefix do: do=2 dog=3
+with prefix x:
+and:2 bat:1 cat:1 hat:1 the:3 
+words 5
+lcp 'inter'
+lcp after 'in' 'in'

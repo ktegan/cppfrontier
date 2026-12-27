@@ -1,0 +1,32 @@
+// Source: objects.md "definite initialization": grouping parentheses around
+// an assignment's target change nothing, so `(x) = v` initializes a deferred
+// local or `out` parameter as `x = v` does, and assigns it later. Upstream
+// rejects a parenthesized target.
+f: () = {
+    x: int;
+    (x) = 1;
+    std::cout << x;
+    (x) = 2;
+    std::cout << x;
+}
+g: () = {
+    s: std::string;
+    ((s)) = "a";
+    std::cout << s;
+}
+h: (out x: int) = { (x) = 3; }
+k: () = {
+    v: std::vector<int>;
+    (v) = ();
+    (v) = (4, 5);
+    std::cout << v.size();
+}
+main: () = {
+    f();
+    g();
+    y: int;
+    h(out y);
+    std::cout << y;
+    k();
+    std::cout << "\n";
+}

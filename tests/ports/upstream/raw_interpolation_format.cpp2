@@ -1,0 +1,9 @@
+// cppfrontier: an interpolation in a raw string may have a format specification.
+// upstream: accepts one only in an ordinary string.
+// upstream-error: invalid statement encountered inside a compound-statement
+#include <iostream>
+
+main: () = {
+    x := 1;
+    std::cout << $R"((x:>4)$)" << "\n";
+}

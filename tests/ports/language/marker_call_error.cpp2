@@ -1,0 +1,21 @@
+// A passing marker is followed by a name, so `move (x).m` is a call of a
+// function named `move`, as upstream parses it; where no declaration of that
+// name is visible, Cpp1 would report it undeclared or find `std::move` by
+// argument-dependent lookup. A declared function named so is called.
+// expect-error: (17,10): error: 'move (' is a call of a function named 'move'; a passing marker is followed by a name: write 'move x.m'
+// expect-error: (18,10): error: 'move (' is a call of a function named 'move'; a passing marker is followed by a name: write 'move x.s'
+// expect-error: (19,17): error: 'out (' is a call of a function named 'out'; a passing marker is followed by a name: write 'out n'
+holder: type = {
+    public s: std::string = "s";
+    public m: std::string = "m";
+}
+take: (move v: std::string) = { std::cout << v << "\n"; }
+set: (out v: int) = { v = 1; }
+copy: (v: int) -> int = v + 1;
+main: () = {
+    x: holder = ();
+    take(move (x).m);
+    take(move (x.s));
+    n := 0; set(out (n));
+    std::cout << copy(n) << "\n";
+}

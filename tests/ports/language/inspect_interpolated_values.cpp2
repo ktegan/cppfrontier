@@ -1,0 +1,20 @@
+// Source: expressions.md "inspect" and "String interpolation": an
+// alternative's value whose interpolation holds an inspect expression or a
+// function expression that captures, outside a template and in one, where
+// the value is checked only for convertibility to the result type.
+f: (k: int, j: int) -> std::string = inspect k -> std::string {
+    is 0 = "zero (inspect j -> int { is 1 = 10; is _ = 20; })$";
+    is 1 = "one (:() -> int = j$ * 3;())$";
+    is 2 = "two (:() -> int = 7;())$";
+    is _ = "other";
+};
+
+g: <T> (k: T, j: int) -> std::string = inspect k -> std::string {
+    is int = "int (inspect j -> int { is 1 = 10; is _ = 20; })$ (:() -> int = j$ + 1;())$";
+    is _ = "other";
+};
+
+main: () = {
+    std::cout << f(0, 1) << ", " << f(0, 2) << ", " << f(1, 2) << ", " << f(2, 0) << ", " << f(5, 0) << "\n";
+    std::cout << g(1, 1) << ", " << g(1.5, 1) << "\n";
+}

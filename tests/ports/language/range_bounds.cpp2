@@ -1,0 +1,11 @@
+// Source: LANGUAGE.md: a range's bounds are whole expressions of the binary
+// operators, on both sides of `..<` and `..=`.
+#include <iostream>
+main: () = {
+    n: int = 5;
+    for n - 2 ..< n do (i) std::cout << i << " ";
+    for n / 2 ..= n - 1 do (i) std::cout << i << " ";
+    r := n * 2 ..< n * 2 + 3;
+    for r do (i) std::cout << i << " ";
+    std::cout << (n - 2 ..< n + 1).contains(5) << "\n";
+}

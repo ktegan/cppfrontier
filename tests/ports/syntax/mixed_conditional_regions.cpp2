@@ -1,0 +1,59 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "`#if`
+// branches": each piece of a Cpp2 declaration that is emitted away from its
+// source line (a type's forward declaration, a function's declaration, a
+// member function's definition, a function's definition) is emitted inside
+// the conditional branches that enclose the declaration. Only the taken
+// branch's `f` and `Shape` are defined, the `#else` branch's for `e`; the
+// `g` in an `#ifdef` of an undefined macro is not, so the later `g` is the
+// only one; a nested `#if` and an `#elif` select `depth`; `Graph`, before a
+// branch, `Node`, in it, and `count`, after it, name each other; and the
+// constant `area` and the deduced `later` keep their order in a branch.
+#include <iostream>
+#include <string>
+#define LEVEL 2
+#if LEVEL > 1
+f: () -> std::string = "taken";
+Shape: type = { public sides: (this) -> int = 4; }
+#else
+f: () -> std::string = "not taken";
+Shape: type = { public sides: (this) -> int = 3; }
+#endif
+#if LEVEL > 5
+e: () -> int = 9;
+#else
+e: () -> int = 8;
+#endif
+#ifdef NOT_DEFINED_ANYWHERE
+g: () -> int = 1;
+#endif
+g: () -> int = 2;
+#if LEVEL > 0
+#if LEVEL > 2
+depth: () -> int = 3;
+#elif LEVEL > 1
+depth: () -> int = 2;
+#else
+depth: () -> int = 1;
+#endif
+#endif
+Graph: type = {
+    public total: (this, n: Node) -> int = n.weight() + edges();
+    public edges: (this) -> int = 10;
+}
+#if LEVEL > 1
+Node: type = {
+    public weight: (this) -> int = 5;
+    public owner: (this) -> int = Graph().edges() + count();
+}
+#endif
+count: () -> int = 100;
+early: () -> int = later() + area;
+#if LEVEL > 1
+later: () -> _ = 6;
+square: (x: int) -> int == x * x;
+area: int == square(3);
+#endif
+main: () = {
+    std::cout << f() << " " << g() << " " << depth() << " " << Graph().total(Node()) << " "
+              << Node().owner() << " " << Shape().sides() << " " << e() << " " << early() << "\n";
+}

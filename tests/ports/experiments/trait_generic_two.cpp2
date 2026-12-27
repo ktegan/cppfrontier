@@ -1,0 +1,16 @@
+// Experiment trait: a type that implements two generic traits, one of them with an
+// associated type, each also implemented from outside.
+// flags: -experiment=trait
+#include <iostream>
+#include <vector>
+Add: @trait <R> type = { Output: type; add: (this, r: R) -> Output; }
+Sub: @trait <R> type = { sub: (inout this, r: R); }
+V: @impl<Add<V>> @impl<Sub<V>> @struct type = {
+  Output: type == int;
+  x: int = 0;
+  add: (this, r: V) -> int = x + r.x;
+  sub: (inout this, r: V) = { x -= r.x; }
+}
+Add_vec: @impl<Add<int>, std::vector<int>> type = { Output: type == int; add: (v: std::vector<int>, n: int) -> int = v.ssize() + n; }
+Add_iV: @impl<Add<V>, int> type = { Output: type == V; add: (i: int, v: V) -> V = V(i + v.x); }
+main: () = { v: V = (4); v.sub(V(1)); std::cout << v.add(v) << " " << 1.add(v).x << "\n"; }

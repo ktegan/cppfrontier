@@ -1,0 +1,27 @@
+// A literal converted by a call of an integer type, `u8(300)`, `int(2.7)`,
+// `(300).u8()`, also through a type alias or a standard integer alias such
+// as `std::uint8_t`, is checked as an assignment `x = 300` is
+// (narrowing-assignment): `T(x)` is an explicit conversion between numbers,
+// not a truncation, which `unchecked_narrow<T>(x)` writes.
+// errors-from: clang
+// expect-error: '300' does not fit in type u8 (0 to 255) - write 'unchecked_narrow<u8>(300)' to convert the truncated value
+// expect-error: '2.7' is floating-point, so converting it to integer type int narrows - write 'unchecked_narrow<int>(2.7)' to convert the truncated value
+// expect-error: '-129' does not fit in type i8 (-128 to 127)
+// expect-error: '256' does not fit in type byte (0 to 255)
+// expect-error: '301' does not fit in type u8 (0 to 255)
+// expect-error: '256' does not fit in type std::uint8_t (0 to 255)
+// expect-error: '-1' is negative, so converting it to unsigned type std::size_t narrows
+// expect-error: '2' does not fit in type bool (0 to 1)
+byte: type == u8;
+main: () = {
+    _ = u8(300);
+    _ = int(2.7);
+    _ = i8(-129);
+    _ = byte(256);
+    _ = (301).u8();
+    _ = std::uint8_t(256);
+    _ = std::size_t(-1);
+    _ = bool(2);
+    _ = u8(255) + i8(-128) + int(2) + bool(1) + char(66) + std::int16_t(-300);
+    _ = double(3) + unchecked_narrow<u8>(300);
+}

@@ -1,0 +1,6 @@
+// cppfrontier: prints 1. A name, a block comment and `:` begin a Cpp2 declaration.
+// upstream: copies the line as Cpp1.
+// upstream-cpp1-error: does not name a type
+#include <iostream>
+g /* c */ : () -> int = 1;
+main: () = { std::cout << g() << "\n"; }

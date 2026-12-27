@@ -1,0 +1,52 @@
+// Source: safety.md "Pointer arithmetic": `+` and `-` of a pointer with an
+// object of class type call an operator, so a `std::string` concatenates with
+// a C string on either side. A pointer after `+` is pointer arithmetic only
+// after an integer literal or a name of such a type, so a string returned by a
+// call or a subscript also concatenates, and so does a local or generic
+// parameter of deduced type, `w := std::string("x")` or `(s, p)`, unless an
+// integer literal initializes it. A local initialized with a typed value,
+// `u := :std::string = "x"` or `v: _ = :std::string = "x"`, has its type on
+// either side. A local of a type deduced with a constraint, `c: const _ =
+// std::string("(")`, is deduced as `w` is, and a type alias declared here is
+// the type it names. A string literal with an interpolation is a
+// `std::string`, as is a local deduced from one, and a local deduced from one
+// without is a pointer. A construction `std::string(t)` is a `std::string`.
+// In `s + p + t`, `s + p` is the left operand of the second `+`. Upstream
+// rejects `p + s`; both reject `p + n`.
+#include <iostream>
+#include <string>
+#include <vector>
+
+Str: type == std::string;
+
+greet: (name: *const char) -> std::string = {
+    s: std::string = "hello ";
+    t: const std::string = "!";
+    return s + name + t;
+}
+
+join: (s, p: *const char) -> std::string = s + p;
+
+main: () = {
+    p: *const char = "world";
+    s: std::string = " says hi";
+    std::cout << greet(p) << "|" << (p + s) << "\n";
+    s += p;
+    std::cout << s << "\n";
+    names: std::vector<std::string> = ("a", "b");
+    std::cout << (std::string("<") + p) << (greet(p) + p) << (names[1] + p) << (s.substr(1, 4) + p) << "\n";
+    u := :std::string = "[";
+    w := std::string("]");
+    std::cout << (u + p) << (w + p) << join(u, p) << "\n";
+    v: _ = :std::string = "{";
+    std::cout << (p + u) << (p + v) << (v + p) << "\n";
+    c: const _ = std::string("(");
+    y: _ is std::copyable = std::string(")");
+    a: Str = "/";
+    std::cout << (c + p) << (y + p) << (p + a) << (a + p) << "\n";
+    q := "lit";
+    std::cout << (q + s) << (q + "(1)$") << ("(2)$" + q) << (p + "a" "(3)$") << "\n";
+    i := "<(1)$>";
+    std::cout << (q + std::string("-")) << (p + std::string{"-"}) << (p + i) << (q + i) << "\n";
+    std::cout << (u + q + w) << (u + p + "!") << (i + q + i) << "\n";
+}

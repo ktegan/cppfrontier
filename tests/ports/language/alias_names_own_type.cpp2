@@ -1,0 +1,53 @@
+// Source: types.md "Type aliases": an alias names the type it aliases, so a
+// type that names itself or a type it holds through an alias declared after
+// it is ordered as if it named that type. `origin`, a constant of its own
+// type through the alias `point`, is defined after its type; so is `total`,
+// which names `outer::w` through the alias `outer`; the nested type `a`,
+// which holds its enclosing type through `plain`, is defined after it; and
+// `node`, whose variant holds `alt` and `rep`, which hold it only through
+// `std::shared_ptr`, is defined after them. An alias whose value is an
+// expression, `Tk`, needs the type it names complete and stays where it is.
+point_t: type = {
+    public x: int = 0;
+    operator=: (out this, v: int) == { x = v; }
+    origin: point == 3;
+}
+point: type == point_t;
+cell_t: <T: type> type = {
+    public x: T = 0;
+    operator=: (out this, v: T) == { x = v; }
+    origin: cell == 4;
+}
+cell: type == cell_t<int>;
+outer_t: type = {
+    public total: int == outer::w + 1;
+    public w: int == 100;
+    public arr: std::array<int, total> = ();
+}
+outer: type == outer_t;
+plain_t: type = {
+    public n: int = 1;
+    a: type = { public p: plain = (); public q: int = 2; }
+}
+plain: type == plain_t;
+alt_t: @struct <T: type> type = { options: std::vector<std::shared_ptr<node>> = (); }
+alt: type == alt_t<int>;
+rep_t: @struct <T: type> type = { body: std::shared_ptr<node> = (); }
+rep: type == rep_t<int>;
+node_t: @struct <T: type> type = { v: std::variant<alt, rep>; }
+node: type == node_t<int>;
+N: namespace = {
+    user: type = { public w: W = (); f: (this) -> M::Tk = 3; }
+    W: type == M::Wrap_t<int>;
+    M: namespace = {
+        Wrap_t: <T: type> type = { public t: T = 4; }
+        Tk: type == decltype(Wrap_t<long>().t);
+    }
+}
+main: () = {
+    x: plain_t::a = ();
+    n: node = (rep());
+    u: N::user = ();
+    std::cout << point::origin.x << cell::origin.x << " " << outer().arr.size() << " ";
+    std::cout << x.p.n << x.q << " " << n.v.index() << " " << u.w.t << u.f() << "\n";
+}

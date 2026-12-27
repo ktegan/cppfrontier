@@ -1,0 +1,12 @@
+// Source: metafunctions.md "union" and "ordered": a union's alternatives
+// share storage, which a memberwise comparison cannot read.
+// expect-error: (5,1): error: a @union cannot be @value without an operator<=> from 'that': its alternatives share storage, which a memberwise comparison cannot read
+// expect-error: (9,1): error: a @union cannot be @ordered without an operator<=> from 'that': its alternatives share storage, which a memberwise comparison cannot read
+U: @union @value type = {
+    n: int;
+    d: double;
+}
+W: @ordered @union type = {
+    n: int;
+}
+main: () = { }

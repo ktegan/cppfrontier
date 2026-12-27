@@ -1,0 +1,10 @@
+// Uses `config`, a Cpp1 type, and `tag`, a Cpp2 type, that the file
+// including this header declares before its #include.
+#define TWICE(x) ((x) * 2)
+scaled: (c: config) -> int = TWICE(c.factor) + later();
+later: () -> int = 1;
+tagged: <T> type = {
+    public t: tag = ();
+    public items: std::vector<T> = ();
+    count: (this) -> int = items.ssize() + t.id;
+}

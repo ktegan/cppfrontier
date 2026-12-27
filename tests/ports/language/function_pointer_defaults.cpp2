@@ -1,0 +1,40 @@
+// Source: Cpp1 function pointer parameters with default arguments, packs of
+// function pointers, and function types in a function template.
+// functions.md: a parameter may have a default and a function type gives a
+// pointer's type. Cpp1 writes the default after the whole declarator,
+// `int (*f)(int) = &g`, and a pack of a non-dependent type is deduced. In a
+// function template a function type's `in` parameter of a type that names a
+// template parameter is `T const&`, as the template's own parameters are, so
+// `id<T>&` converts to it.
+inc: (x: int) -> int = x + 1;
+dbl: (x: int) -> int = x * 2;
+id: <T> (x: T) -> T = x;
+twice: <T> (x: T) -> T = x + x;
+
+apply: (x: int, f: *(x: int) -> int = inc&, g: *(x: int) -> int = dbl&) -> int = g(f(x));
+sum: (xs...: *(x: int) -> int) -> int = (xs(10) + ...);
+
+S: type = {
+    run: (this, f: *(x: int) -> int = dbl&) -> int = f(21);
+}
+
+call: <T> (x: T, f: *(y: T) -> T = id<T>&) -> T = {
+    g: *(y: T) -> T = f;
+    std::cout << g(x) << " ";
+    g = twice<T>&;
+    return g(x);
+}
+pick: <T> (first: bool) -> *(y: T) -> T = {
+    if first { return id<T>&; }
+    return twice<T>&;
+}
+
+main: () = {
+    std::cout << apply(3) << " " << apply(3, dbl&) << " " << apply(3, dbl&, inc&) << "\n";
+    std::cout << sum(inc&, dbl&, inc&) << "\n";
+    s: S = ();
+    std::cout << s.run() << " " << s.run(inc&) << "\n";
+    std::cout << call(4) << "\n";
+    std::cout << call<std::string>("ab", twice<std::string>&) << "\n";
+    std::cout << pick<int>(true)(5) << " " << pick<int>(false)(5) << "\n";
+}

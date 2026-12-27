@@ -1,0 +1,14 @@
+// Experiment trait: a type whose base has a function that a trait provides
+// declares the one to use, unless the base implements the trait.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: 'Bad' has a function 'side' from 'Base' and another from the trait 'Left'; declare the one to use
+// expect-error: 'Missing' implements 'Named', so it must also implement 'Left'
+Left: @trait type = { side: (this) -> int = 1; }
+Named: @trait type = { this: Left; name: (this) -> int = side(); }
+Base: type = { side: (this) -> int = 9; }
+Bad: @impl<Left> type = { this: Base = (); }
+First: @impl<Left> type = { side: (this) -> int = 4; }
+Good: @impl<Left> type = { this: First = (); }
+Missing: @impl<Named> type = { }
+main: () = { }

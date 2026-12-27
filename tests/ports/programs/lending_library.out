@@ -1,0 +1,21 @@
+Dune by Herbert, series=Dune, year=1965
+SICP by Abelson, edition=2, online=true
+  [day 1] rejected member x-ef789
+  [day 1] m-ab123 borrows 978-0-441-17271-9#1
+  [day 1] M-CD456 borrows 978-0-441-17271-9#2
+  [day 1] m-gh012 waits for Dune
+  [day 1] m-gh012 borrows 978-0-262-51087-5#1
+  [day 1] nobody waits for SICP
+on loan: 978-0-262-51087-5#1 978-0-441-17271-9#1 978-0-441-17271-9#2
+  [day 21] m-ab123 returns 978-0-441-17271-9#1 6 days late
+  [day 26] m-gh012 returns 978-0-262-51087-5#1 11 days late
+fines: m-ab123:150 m-gh012:275
+  [day 26] m-gh012 owes 275 cents
+  [day 26] m-gh012 owes 125 cents
+fines: m-ab123:150 m-gh012:125, c is false, b is true
+hash stable: true, ordered: true
+contract violations: 4
+  69: bad isbn
+  70: no copies
+  86: not a member
+  108: not on loan

@@ -1,0 +1,45 @@
+// docs/LANGUAGE.md "Functions and parameters": a capture `x$` is a read-only
+// copy, so any function expression can be called through an `in` parameter. It
+// changes an object outside it through a captured address, `x&$*`, or one that
+// an `inout` parameter takes. capture_write_error.cpp2 holds the changes that
+// are rejected.
+call_twice: (f) = {
+    f();
+    f();
+}
+
+twice: (x: int) -> int = 2 * x;
+show: (x: int) = std::cout << "show (x)$\n";
+Reader: @value type = {
+    public v: int = 7;
+    get: (this) -> int = v;
+}
+
+main: () = {
+    n := 3;
+    v: std::vector<int> = (1, 2, 3, 4);
+    name: std::string = "cpp2";
+
+    call_twice(:() = std::cout << "n + 1 = (n$ + 1)$\n";);
+    reader: Reader = ();
+    call_twice(:() = std::cout << "get = (reader$.get())$\n";);
+    call_twice(:() = show(n$););
+    call_twice(:() = std::cout << twice(n$) << "\n";);
+    call_twice(:() = {
+        copy_of := n$;
+        copy_of++;
+        later: int;
+        later = n$;
+        copy_of += later - n$;
+        std::cout << copy_of << " " << (name$ == "cpp2") << "\n";
+    });
+    std::cout << std::count_if(v.begin(), v.end(), :(e) = e > n$;) << "\n";
+    call_twice(:() = std::cout << (n$~ + n$) << "\n";);
+
+    // The state of a counter is an object outside the function expression.
+    call_twice(:() = { n&$*++; std::cout << n&$* << "\n"; });
+    call_twice(:() = { v&$*.push_back(5); std::cout << v&$*.size() << "\n"; });
+    next := :(inout state: int) -> int = { state++; return state; };
+    first := next(n);
+    std::cout << first << next(n) << " " << n << v.size() << "\n";
+}

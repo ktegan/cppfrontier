@@ -1,0 +1,10 @@
+// Source: functions.md "Parameters": `this` is passed `in`, `inout`, `out`
+// or `move`, as upstream. The error points at `this`.
+// expect-error: (7,19): error: a 'this' parameter must be in, inout, out, or move
+// expect-error: (8,20): error: a 'this' parameter must be in, inout, out, or move
+record: type = {
+    s: std::string = "abc";
+    peek: (in_ref this) -> std::string = s;
+    pass: (forward this) -> std::string = s;
+}
+main: () = { }

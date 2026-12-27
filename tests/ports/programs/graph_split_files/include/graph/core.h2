@@ -1,0 +1,69 @@
+// A weighted directed graph over any node key, and the concepts the
+// algorithms need.
+#include <concepts>
+#include <map>
+#include <optional>
+#include <ranges>
+#include <set>
+#include <string>
+#include <vector>
+
+graph: namespace = {
+
+node_key: <K> concept = std::totally_ordered<K> && std::copyable<K>;
+
+weight: <W> concept = std::regular<W> && requires (a: W, b: W) { a + b; a < b; };
+
+edge: @struct <K, W> type = {
+    from: K = ();
+    to: K = ();
+    w: W = ();
+}
+
+digraph: @copyable <K: type, W: type> type
+    requires node_key<K> && weight<W>
+= {
+    adj: std::map<K, std::vector<edge<K, W>>> = ();
+    edge_count: int = 0;
+
+    operator=: (out this) = { }
+
+    add_node: (inout this, k: K) = { _ = adj[k]; }
+
+    add_edge: (inout this, a: K, b: K, w: W) = {
+        add_node(b);
+        adj[a].push_back(edge<K, W>(a, b, w));
+        edge_count++;
+    }
+
+    add_undirected: (inout this, a: K, b: K, w: W) = {
+        add_edge(a, b, w);
+        add_edge(b, a, w);
+    }
+
+    nodes: (this) -> std::vector<K> = {
+        out: std::vector<K> = ();
+        for adj do (kv) { out.push_back(kv.first); }
+        return out;
+    }
+
+    out_edges: (this, k: K) -> std::vector<edge<K, W>> = {
+        it := adj.find(k);
+        if it == adj.end() { return (); }
+        return it*.second;
+    }
+
+    size: (this) -> int = cpp2::unchecked_narrow<int>(adj.size());
+    edges: (this) -> int = edge_count;
+
+    reversed: (this) -> digraph = {
+        r: digraph = ();
+        for adj do (kv) {
+            r.add_node(kv.first);
+            for kv.second do (e) { r.add_edge(e.to, e.from, e.w); }
+        }
+        return r;
+    }
+}
+
+}

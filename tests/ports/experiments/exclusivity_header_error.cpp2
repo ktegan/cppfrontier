@@ -1,0 +1,21 @@
+// Experiment exclusivity (docs/EXPERIMENTS.md): a function declared in an
+// included `.h2` header is checked as one declared in the file: an object
+// passed to its `inout` parameter, or to its `inout this`, cannot also be used
+// by another argument of the same call; distinct objects are fine.
+// flags: -experiment=exclusivity
+// errors-from: clang
+// expect-error: exclusivity_header_error.cpp2(17,19): error: 'total' is passed inout and also used by another argument of the same call
+// expect-error: exclusivity_header_error.cpp2(19,11): error: 'c' is passed inout and also used by another argument of the same call
+#include "exclusivity_header_error.h2"
+
+main: () -> int = {
+    total := 1;
+    other := 2;
+    c: counter = ();
+    add_to(total, other);
+    c.add(other);
+    add_to(total, total * 2);
+    c.add(other);
+    c.add(c.n);
+    return total + c.n;
+}

@@ -1,0 +1,13 @@
+// cppfrontier: defines a constant ahead of a signature that names it.
+// upstream: writes both in source order.
+// upstream-cpp1-error: was not declared in this scope
+#include <array>
+#include <iostream>
+
+sum: (a: std::array<int, count>) -> int = a[0] + a[1];
+count: int == 2;
+
+main: () = {
+    a: std::array<int, 2> = (1, 2);
+    std::cout << sum(a) << "\n";
+}

@@ -1,0 +1,8 @@
+// cppfrontier: prints a. A group in a loop keeps the match of the last repetition
+//   that set it.
+// upstream: prints an empty line. The repetition that matches `b` leaves the group
+//   empty.
+// upstream-output:
+#include <iostream>
+S: @regex type = { regex := R"((?:(a)|b)+)"; }
+main: () = { s: S = (); std::cout << s.regex.search("ab").group(1) << "\n"; }

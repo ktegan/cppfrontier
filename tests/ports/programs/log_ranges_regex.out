@@ -1,0 +1,17 @@
+lines 7
+  auth: 1
+  db: 2
+  net: 3
+  ui: 1
+worst at 12:00:04: deadlock detected
+  ip 10.0.0.1 x2
+  ip 10.0.0.2 x1
+  ip 192.168.1.7 x1
+errors: 2
+  12:00:04 [ERROR] db: deadlock detected
+  12:00:06 [ERROR] auth: token expired for 192.168.1.7
+before first warning: 2
+  connected to 10.0.0.1
+  query took 3ms
+disk /dev/sda1 at 93%, saved 1
+first component auth, history 1

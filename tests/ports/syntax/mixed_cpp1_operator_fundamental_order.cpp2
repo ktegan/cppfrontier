@@ -1,0 +1,13 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2. A constexpr function whose
+// operators have only operands of fundamental type calls no operator
+// function, so a later Cpp1 `operator*` or `operator+` does not keep it
+// after that line: `twice` and `k` are defined before the `static_assert`
+// that reads `k`.
+#include <iostream>
+twice: (a: int) -> int == a * 2 + 1;
+k: int == twice(3);
+struct M { int v; };
+constexpr M operator+(M a, M b) { return {a.v + b.v}; }
+constexpr M operator*(M a, int b) { return {a.v * b}; }
+static_assert(k == 7);
+main: () = { std::cout << k << " " << (M{2} * 3 + M{1}).v << "\n"; }

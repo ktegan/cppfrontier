@@ -1,0 +1,17 @@
+// cppfrontier: rejects a copy of `that` in its own copy constructor, which would call
+//   itself.
+// upstream: translates it, and the program recurses until the stack overflows.
+// expect-error: copying 'that' here calls this copy constructor, which recurses
+// upstream-failure: stack-overflow
+X: type = {
+    n: int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { x := that; n = x.n; }
+}
+
+main: () = {
+    a: X = ();
+    b := a;
+    _ = a;
+    _ = b;
+}

@@ -1,0 +1,36 @@
+  alpha
+- beta
++ BETA
+  gamma
+  delta
+  epsilon
++ zeta
+--
+alpha
+BETA
+gamma
+DELTA
+epsilon
+zeta
+conflicts 0
+--
+alpha
+<<<<<<< mine
+BETA
+||||||| base
+beta
+=======
+beta?
+>>>>>>> yours
+gamma
+delta
+epsilon
+zeta
+conflicts 1
+--
+alpha
+beta?
+gamma
+delta
+epsilon
+conflicts 0

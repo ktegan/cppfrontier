@@ -1,0 +1,7 @@
+// expect-error: 2:24 [mixed-sign-comparison]
+less: (a, b) -> bool = a < b;
+main: () = {
+    x: int = -1;
+    y: u32 = 1u;
+    std::cout << less(x, y);
+}

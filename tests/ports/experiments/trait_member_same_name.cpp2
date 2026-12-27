@@ -1,0 +1,30 @@
+// Experiment trait: an implementation from outside a type for a function whose
+// name the type has as a member. As in Rust, the member is called on the type
+// itself, and the trait's function where the trait bounds it, or through 'dyn_'.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+Show: @trait type = {
+    show: (this) -> std::string;
+    size: (this) -> i64 = show().ssize();
+    twice: (this) -> std::string = show() + show();
+}
+Item: @struct type = {
+    n: int = 0;
+    show: (this) -> std::string = "member";
+    size: (this) -> i64 = 100;
+}
+Show_item: @impl<Show, Item> type = { show: (x: Item) -> std::string = "trait(x.n)$"; }
+Show_string: @impl<Show, std::string> type = { show: (s: std::string) -> std::string = "'" + s + "'"; }
+bounded: <T: Show> (x: T) -> std::string = x.show();
+main: () = {
+    x := Item(1);
+    std::cout << x.show() << " " << x.size() << " " << x.twice() << "\n";
+    std::cout << bounded(x) << "\n";
+    d: dyn_Show = x;
+    std::cout << d.show() << " " << d.size() << "\n";
+    s: std::string = "abc";
+    std::cout << s.size() << " " << bounded(s) << "\n";
+    f := :(y: _ is Show) -> i64 = y.size();
+    std::cout << f(x) << " " << f(s) << "\n";
+}

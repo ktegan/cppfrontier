@@ -1,0 +1,73 @@
+#pragma once
+
+#include "compile.hpp"
+#include "phrasing.hpp"
+#include "unit_sources.hpp"
+
+#include <clang/AST/ASTContext.h>
+#include <clang/Basic/Diagnostic.h>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+// Clang's diagnostics on a translation's lowered text as Cpp2 diagnostics.
+
+namespace clang {
+class FunctionDecl;
+class Sema;
+}
+
+namespace cppfrontier {
+
+// Collects Clang's diagnostics, with their types spelled in Cpp2 once the
+// AST exists, and turns each warning or error into one Cpp2 diagnostic:
+// - placed on the Cpp2 node that the lowered map tags its location with (a
+//   CPP2_UFCS call on its function's name), or, for one in a header, at the
+//   first note in the translated file, which is where an instantiation that
+//   failed was requested;
+// - one error per Cpp2 statement, since later ones are cascades of the first;
+// - phrased by `phrase`, a runtime `cpp2:<code>:` assertion with its code;
+// - with its notes on user code only, reduced to pointers ("candidate 'f'",
+//   "instantiated here as 'show<int>'").
+class diag_translator final : public clang::DiagnosticConsumer {
+public:
+    explicit diag_translator(const lowered_unit& lowered);
+
+    // The AST of the parse, whose types the diagnostics after this name.
+    auto begin(clang::ASTContext& context) -> void;
+    void HandleDiagnostic(clang::DiagnosticsEngine::Level level, const clang::Diagnostic& info) override;
+    // Translates the diagnostics so far, while the AST lives, which places a
+    // failed call's diagnostic on its argument; `sema` resolves a UFCS call
+    // that no form takes again, for the message of the constraint that failed.
+    auto translate(clang::ASTContext& context, clang::Sema& sema) -> void;
+    // Translates the rest, and returns them all.
+    [[nodiscard]] auto results() -> compiled_translation;
+
+private:
+    auto translate_group(const clang_report_group& group, clang::ASTContext* context) -> void;
+    // The diagnostic of `group`, or, at `call`, the same diagnostic without notes.
+    auto translate_at(const clang_report_group& group, clang::ASTContext* context,
+                      std::optional<std::uint32_t> call) -> void;
+
+    // The messages of the `requires C else "message"` clauses whose `C` the
+    // notes of `group` say is not satisfied.
+    [[nodiscard]] auto constraint_messages(const clang_report_group& group) const -> std::vector<std::string>;
+    // What Clang reports for the calls `obj.f(args...)`, the first, and
+    // `f(obj, args...)` of the failed UFCS call that `group` is of.
+    [[nodiscard]] auto ufcs_reports(const clang_report_group& group) -> std::array<std::vector<clang_report_group>, 2>;
+
+    const lowered_unit& lowered_;
+    const lowered_file& main_;
+    clang::ASTContext* context_ = nullptr;
+    clang::Sema* sema_ = nullptr;
+    // Of the parse the diagnostics come from, once one has a location.
+    std::optional<unit_sources> sources_;
+    std::vector<clang_report_group> groups_;
+    std::size_t translated_ = 0;
+    compiled_translation result_;
+    // The statements or declarations that have an error.
+    std::vector<cpp2_ref> failed_;
+};
+
+}

@@ -1,0 +1,15 @@
+bolt     bin 3: 10
+gear     bin 1: 100
+nut      bin 4: 8
+washer   bin 2: 5
+reorders: bolt nut
+restocked 2
+bolt 60, nut 58
+  bolt: 0 -> 40
+  nut: 0 -> 20
+  gear: 0 -> 100
+  bolt: 40 -> 10
+  nut: 20 -> 8
+  washer: 0 -> 5
+  bolt: 10 -> 60
+  nut: 8 -> 58

@@ -1,0 +1,7 @@
+// cppfrontier: prints 1. The raw string of a pattern may have a delimiter, so the
+//   pattern can hold `)"`.
+// upstream: reads only `R"(...)"`.
+// upstream-error: Unknown string format
+#include <iostream>
+S: @regex type = { regex := R"d(\("a"\))d"; }
+main: () = { s: S = (); std::cout << s.regex.search("(\"a\")").matched << "\n"; }

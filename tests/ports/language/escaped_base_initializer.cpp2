@@ -1,0 +1,37 @@
+// Source: LANGUAGE.md "Names" and types.md "operator=": an escaped name is
+// the name in every position, so `__identifier__base = v;` initializes the
+// base `base` as `base = v;` does, also when the base is written escaped or
+// qualified, and `this.__identifier__base = v;` too.
+base: type = {
+    public n: int = 0;
+    operator=: (out this, v: int) = { n = v; }
+}
+ns: namespace = {
+    inner: type = {
+        public k: int = 0;
+        operator=: (out this, v: int) = { k = v; }
+    }
+}
+a: type = {
+    this: base;
+    public m: int;
+    operator=: (out this, v: int) = {
+        __identifier__base = v;
+        m = v + 1;
+    }
+}
+b: type = {
+    this: __identifier__base;
+    this: ns::__identifier__inner;
+    public m: int;
+    operator=: (out this, v: int) = {
+        this.__identifier__base = v;
+        __identifier__ns::inner = v * 2;
+        m = v + 1;
+    }
+}
+main: () = {
+    x: a = 3;
+    y: b = 5;
+    std::cout << x.n << " " << x.m << " " << y.n << " " << y.k << " " << y.m << "\n";
+}

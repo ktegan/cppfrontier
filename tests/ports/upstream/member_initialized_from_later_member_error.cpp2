@@ -1,0 +1,21 @@
+// cppfrontier: rejects the read of `y`, which is initialized after `x`.
+// upstream: prints 0. It emits the read, which for a namespace-scope object finds the
+//   zero that its storage starts with.
+// expect-error: member y is used before it was initialized
+// upstream-output: 0
+#include <iostream>
+
+X: type = {
+    public x: int;
+    y: int;
+    operator=: (out this) = {
+        x = y;
+        y = 2;
+    }
+}
+
+a: X = ();
+
+main: () = {
+    std::cout << a.x << "\n";
+}

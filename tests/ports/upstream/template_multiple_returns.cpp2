@@ -1,0 +1,15 @@
+// cppfrontier: prints 12. The struct of the named returns is a template with the
+//   function's parameters.
+// upstream: stops at a failed assertion while it translates the function.
+// upstream-error: Assertion `!empty()' failed
+#include <iostream>
+
+both: <T> (x: T) -> (a: T, b: T) = {
+    a = x;
+    b = x + 1;
+}
+
+main: () = {
+    r := both(1);
+    std::cout << r.a << r.b << "\n";
+}

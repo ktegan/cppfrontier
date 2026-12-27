@@ -1,0 +1,27 @@
+tree:
+.config/
+  settings 4 [(hidden)]
+README.md 7 [(none)]
+docs/
+  big.txt 1024 [(large)]
+empty_dir/
+scripts/
+  build.sh 15 [(script)]
+src/
+  detail/
+    impl.h 0 [(source, header, empty_file)]
+  main.cpp 25 [(source)]
+  util.cpp 300 [(source)]
+  util.h 13 [(source, header)]
+files=8 dirs=6 bytes=1388 deepest=2
+sources=4
+  header: 2
+  hidden: 1
+  odd size: 2
+first header => src/detail/impl.h
+first python => (none)
+first script => scripts/build.sh
+over 500 bytes => docs/big.txt
+missing file: true true
+removed 6, now files=4 dirs=3
+exists after cleanup: false

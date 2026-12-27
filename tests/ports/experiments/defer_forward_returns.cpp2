@@ -1,0 +1,60 @@
+// Experiment defer (docs/EXPERIMENTS.md) with forwarding returns: a returned
+// name that a defer reads is the object itself in a `-> forward T`,
+// `-> forward_ref _` or `-> forward _` function that returns a reference, and
+// a copy of the function's own local in a `-> forward _` one that returns a
+// value, so a defer sees it intact. A deferred local, an object, is
+// returned as a value.
+// flags: -experiment=defer
+#include <iostream>
+#include <string>
+#include <type_traits>
+
+bump: (inout x: int) -> forward int = {
+    defer std::cout << "bump defer (x)$\n";
+    x++;
+    return x;
+}
+
+suffix: (inout s: std::string) -> forward_ref _ = {
+    defer std::cout << "suffix defer (s)$\n";
+    return s;
+}
+
+same: (inout s: std::string) -> forward _ = {
+    defer std::cout << "same defer (s)$\n";
+    return s;
+}
+
+local: () -> forward _ = {
+    s: std::string = "local";
+    defer std::cout << "local defer (s)$\n";
+    return s;
+}
+
+deferred: (c: bool) -> forward _ = {
+    s: std::string;
+    if c { s = "yes"; } else { s = "no"; }
+    defer std::cout << "deferred defer (s)$\n";
+    return s;
+}
+
+moved: () -> forward _ = {
+    s: std::string;
+    s = "moved";
+    return s;
+}
+
+main: () = {
+    a := 1;
+    bump(a) = 7;
+    std::cout << a << "\n";
+    s: std::string = "hi";
+    suffix(s) += "!";
+    same(s) += "?";
+    std::cout << s << "\n";
+    static_assert(std::is_lvalue_reference_v<decltype(same(s))>);
+    static_assert(std::is_same_v<decltype(local()), std::string>);
+    static_assert(std::is_same_v<decltype(deferred(true)), std::string>);
+    static_assert(std::is_same_v<decltype(moved()), std::string>);
+    std::cout << local() << " " << deferred(false) << " " << moved() << "\n";
+}

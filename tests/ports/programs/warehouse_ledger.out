@@ -1,0 +1,32 @@
+initial value: $270.10
+receive   tool-0007 x6: true [restock from supplier]
+ship      food-0001 x15: true [-]
+ship      tool-0012 x11: false [too many]
+adjust    chem-0003 x-1: true [broken bottle]
+write_off food-0001 x0: true [expired]
+error: unknown sku tool-0099
+skip: 'bogus line'
+ship      tool-0012 x7: true [-]
+sku        name             qty     price flags
+chem-0003  bleach             5     $3.00 (fragile, hazardous)
+food-0001  cheese             0     $4.50 (perishable)
+tool-0007  wrench            10     $8.05 (none)
+tool-0012  hammer             3    $12.99 (none)
+value now: $134.47
+reorder: food-0001 tool-0012
+receive=1 ship=2 adjust=1 write_off=1 
+chem: 5 units, $15.00
+food: 0 units, $0.00
+tool: 13 units, $119.47
+parse '12.34' -> $12.34
+parse '-0.05' -> -$0.05
+parse '7' -> $7.00
+parse '1.2' -> invalid
+parse 'x1' -> invalid
+parse '' -> invalid
+sorted: -$0.05 $7.00 $12.34
+max: $12.34, equal: true
+false true true true
+flags: (fragile, hazardous) has fragile: true perishable: false
+caught: duplicate sku tool-0007
+items: 10

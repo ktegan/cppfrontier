@@ -1,0 +1,34 @@
+// Source: contracts.md, and cppreference "lambda expressions": a Cpp1 lambda
+// is constexpr whenever it can be, so a constant evaluation may call a
+// function expression, which checks its contracts as a `==` function does:
+// in the body of a `==` function, in the initializer of a `==` object, and
+// in a static_assert. At run time the same function expressions report to
+// their groups.
+report: (msg: * const char, copy _: std::source_location) = {
+    std::cout << "violation: " << msg << "\n";
+}
+checks: cpp2::contract_group = (report);
+
+halve: (x: int) -> int == :(y: int) -> int pre<checks>(y % 2 == 0, "even") = y / 2;(x);
+
+bounded: (x: int) -> int == {
+    clamp := :(y: int) -> (r: int) post<checks>(r <= 10, "at most ten") = {
+        assert<checks>(y >= 0, "not negative");
+        r = y;
+        if r > 10 { r = 10; }
+    };
+    return clamp(x);
+}
+
+quarter: int == :(y: int) -> int pre<checks>(y > 0, "positive") = y / 4;(12);
+
+main: () = {
+    static_assert(halve(8) == 4);
+    static_assert(bounded(20) == 10);
+    static_assert(quarter == 3);
+    local: int == :(y: int) -> int pre<checks>(y != 0) = 100 / y;(5);
+    static_assert(local == 20);
+    std::cout << halve(6) << " " << bounded(4) << " " << quarter << " " << local << "\n";
+    std::cout << halve(3) << "\n";
+    std::cout << bounded(-1) << "\n";
+}

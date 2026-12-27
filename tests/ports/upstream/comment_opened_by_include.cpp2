@@ -1,0 +1,8 @@
+// cppfrontier: prints 1. A block comment that a directive opens is copied with it to
+//   the line that closes it.
+// upstream: emits its `#include "cpp2util.h"` inside the comment.
+// upstream-cpp1-error: has not been declared
+#include <iostream> /* a
+ b */
+f: (x: i32) -> bool = x is 1;
+main: () = { std::cout << f(1) << "\n"; }

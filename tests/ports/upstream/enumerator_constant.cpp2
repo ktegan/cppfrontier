@@ -1,0 +1,10 @@
+// cppfrontier: defines the enumerators right after the type, so that a constant can
+//   be defined from one.
+// upstream: defines them after all constants.
+// upstream-cpp1-error: used before its definition
+#include <iostream>
+
+color: @enum type = { red; blue; }
+favorite: color == color::blue;
+
+main: () = { std::cout << favorite.to_string() << "\n"; }

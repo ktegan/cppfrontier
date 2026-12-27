@@ -1,0 +1,15 @@
+// cppfrontier: rejects a conversion of an owner of a `D` to an owner of its base `B`, which
+//   has no virtual destructor.
+// upstream: translates it, and the `D` is deleted as a `B`.
+// errors-from: clang
+// expect-error: converting 'std::unique_ptr<D>' to 'std::unique_ptr<B>' deletes the 'D'
+// upstream-failure: new-delete-type-mismatch
+#include <memory>
+
+B: @struct type = { x: int = 1; }
+D: type = { this: B = (); y: double = 2.0; operator=: (out this) = { } }
+
+main: () = {
+    b: std::unique_ptr<B> = std::make_unique<D>();
+    _ = b;
+}

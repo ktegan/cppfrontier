@@ -1,0 +1,11 @@
+// cppfrontier: a constraint with an empty template argument list is as one without
+//   a list, `std::integral<> auto const& x`.
+// upstream: emits a constraint with a trailing comma,
+//   `std::integral<CPP2_TYPEOF(x), >`.
+// upstream-cpp1-error: is not a template
+#include <concepts>
+#include <iostream>
+
+next: (x: _ is std::integral<>) -> _ = x + 1;
+
+main: () = { std::cout << next(1) << "\n"; }

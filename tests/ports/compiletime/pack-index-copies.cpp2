@@ -1,0 +1,14 @@
+// Source: cppreference "Pack indexing" (C++26, P2662) of a `copy`
+// or `move` pack parameter, `xs...[I]`, copies the element. Upstream: emits `CPP2_ASSERT_IN_BOUNDS(cpp2::move(xs)..., I)`.
+// cxx-std: c++26
+#include <iostream>
+#include <string>
+
+nth: <I: std::size_t, Ts...> (copy xs...: Ts) -> _ = xs...[I];
+last: <Ts...> (move xs...: Ts) -> _ = { n :== sizeof...(Ts) - 1; return xs...[n]; }
+count: <Ts...> (copy xs...: Ts) -> std::size_t = (std::string(xs).size() + ...);
+main: () = {
+    s := std::string("b");
+    std::cout << nth<1>(1, std::string("two"), 3.0) << " " << last(std::string("a"), std::string("b")) << " "
+              << count(s, std::string("cd")) << "\n";
+}

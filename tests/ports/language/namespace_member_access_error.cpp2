@@ -1,0 +1,14 @@
+// A namespace's member is named with '::', never '.'.
+// expect-error: (11,18): error: 'N' is a namespace - write 'N::x' to name its member
+// expect-error: (12,10): error: 'std' is a namespace - write 'std::vector' to name its member
+
+N: namespace = {
+    x: int = 1;
+}
+
+main: () = {
+    s: std::string = "a";
+    std::cout << N.x << s.size();
+    v := std.vector<int>();
+    std::cout << v.size();
+}

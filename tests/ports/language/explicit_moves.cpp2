@@ -1,0 +1,44 @@
+// Source: LANGUAGE.md "Moves": a name is moved only where the program writes
+// `move x` or `forward x`, or returns it. Every other use, the last one
+// included, copies.
+// Upstream has no such rule: it moves a local at its last use.
+// flags: -no-copied-last-use
+#include <iostream>
+#include <utility>
+#include <vector>
+struct noisy {
+    noisy() = default;
+    noisy(const noisy&) { std::cout << "copy "; }
+    noisy(noisy&&) noexcept { std::cout << "move "; }
+    noisy& operator=(const noisy&) { std::cout << "copy= "; return *this; }
+    noisy& operator=(noisy&&) noexcept { std::cout << "move= "; return *this; }
+};
+holder: @struct type = { n: noisy; }
+take: (copy n: noisy) = { _ = n; }
+pass: (forward n: noisy) = take(n);
+pass_on: (forward n: noisy) = take(forward n);
+returned: () -> noisy = { n: noisy = (); return n; }
+in_parentheses: () -> noisy = { n: noisy = (); return (n); }
+returned_parameter: (copy n: noisy) -> noisy = { return n; }
+returned_member: () -> noisy = { h: holder = (); return h.n; }
+line: (label: std::string_view, f: _) = { std::cout << label << ": "; f(); std::cout << "\n"; }
+
+main: () = {
+    line("argument", :() = { a: noisy = (); take(a); });
+    line("move argument", :() = { a: noisy = (); take(move a); });
+    line("forward parameter", :() = pass(noisy()));
+    line("forward argument", :() = pass_on(noisy()));
+    line("declaration", :() = { a: noisy = (); b := a; _ = b; });
+    line("move declaration", :() = { a: noisy = (); b := move a; _ = b; });
+    line("assignment", :() = { a: noisy = (); b: noisy = (); b = a; });
+    line("move assignment", :() = { a: noisy = (); b: noisy = (); b = move a; });
+    line("move to a new object", :() = { a: noisy = (); _ = :noisy = move a; });
+    line("move member", :() = { h: holder = (); take(move h.n); });
+    line("move receiver", :() = { a: noisy = (); (move a).take(); });
+    line("capture", :() = { a: noisy = (); f := :() = { _ = a$; }; f(); });
+    line("move capture", :() = { a: noisy = (); f := :() = { _ = (move a)$; }; f(); });
+    line("return", :() = { _ = returned(); });
+    line("return in parentheses", :() = { _ = in_parentheses(); });
+    line("return parameter", :() = { _ = returned_parameter(noisy()); });
+    line("return member", :() = { _ = returned_member(); });
+}

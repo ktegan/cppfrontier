@@ -1,0 +1,13 @@
+// Source: LANGUAGE.md "Returned addresses": in a function whose return type
+// is a view type, a returned member of an object the function owns, `x.name`,
+// or of a temporary a call returns, `val().name`, is a view of that object
+// (`view_part_returns` port for the parts of the caller's objects;
+// `view_part_return_typed_error` for the parts whose type is the compiler's);
+// upstream emits the dangling views.
+// expect-error: (10,54): error: a return cannot return a view of a local variable
+// expect-error: (12,44): error: a return cannot return a view of a local variable, a temporary
+rec: @struct type = { name: std::string = (); }
+member: () -> std::string_view = { x: rec = ("abc"); return x.name; }
+val: () -> rec = ("abc");
+temporary_member: () -> std::string_view = val().name;
+main: () = { }

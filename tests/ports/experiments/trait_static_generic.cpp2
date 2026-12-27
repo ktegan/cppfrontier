@@ -1,0 +1,19 @@
+// Experiment trait: functions without `this` of a generic trait, as Rust's
+// `From<T>`.
+// flags: -experiment=trait
+From: @trait <T> type = { from: (x: T) -> Self; }
+Meters: @struct @impl<From<int>> @impl<From<double>> type = {
+    v: double = 0.0;
+    from: (x: int) -> Meters = Meters(unchecked_narrow<double>(x));
+    from: (x: double) -> Meters = Meters(x);
+}
+Long_from_int: @impl<From<int>, long> type = { from: (x: int) -> long = x + 100; }
+Long_from_str: @impl<From<std::string>, long> type = { from: (x: std::string) -> long = x.ssize(); }
+Str_from_int: @impl<From<int>, std::string> type = { from: (x: int) -> std::string = "n(x)$"; }
+conv: <T, U: From<T>> (x: T) -> U = U::from(x);
+both: <U: From<int>> () -> U = U::from(5);
+Str: type == std::string;
+main: () = {
+    std::cout << Meters::from(2).v << Meters::from(2.5).v << " " << long::from(1) << " " << long::from(std::string("abc")) << " " << Str::from(3) << "\n";
+    std::cout << both<Meters>().v << both<long>() << both<std::string>() << conv<std::string, long>("four") << long::from<int>(8) << "\n";
+}

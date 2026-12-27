@@ -1,0 +1,27 @@
+> 2 3 + 4 * .
+20 ok
+> : square dup * ;
+ok
+> : cube dup square * ;
+ok
+> 5 square . 3 cube .
+25 27 ok
+> 10 0 do i . loop
+0 1 2 3 4 5 6 7 8 9 ok
+> : sign dup 0 < if drop -1 else 0 = if 0 else 1 then then ;
+ok
+> -7 sign . 0 sign . 9 sign .
+-1 0 1 ok
+> : fizz 15 1 do i 15 mod 0 = if 99 . else i 3 mod 0 = if 3 . then then loop ;
+ok
+> fizz
+3 3 3 3 ok
+> 1 2 over . . .
+1 2 1 ok
+> drop
+error: stack underflow
+> 4 0 /
+error: division by zero
+> frob
+error: unknown word frob
+stack depth 0, words 4

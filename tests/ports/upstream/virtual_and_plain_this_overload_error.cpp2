@@ -1,0 +1,12 @@
+// cppfrontier: rejects a virtual function beside one that is not virtual with the same
+//   name and parameter types.
+// upstream: emits a ref-qualifier on the second only, which Cpp1 does not allow.
+// expect-error: a virtual function cannot be overloaded on its 'this' passing
+// upstream-cpp1-error: void X::f() &
+// upstream-cpp1-error: cannot be overloaded with
+X: type = {
+    f: (virtual this) = { }
+    f: (inout this) = { }
+}
+
+main: () = { }

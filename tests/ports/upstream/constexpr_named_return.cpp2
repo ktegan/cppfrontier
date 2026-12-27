@@ -1,0 +1,10 @@
+// cppfrontier: prints 2. A `==` function with a named return value is a constant
+//   expression.
+// upstream: constructs the value with a placement new that is not constexpr.
+// upstream-cpp1-error: called in a constant expression
+#include <iostream>
+f: (x: int) -> (r: int) == { r = x + 1; }
+main: () = {
+    static_assert(f(1) == 2);
+    std::cout << f(1) << "\n";
+}

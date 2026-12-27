@@ -1,0 +1,33 @@
+// cppfrontier: overloads with named return values in a namespace and in its anonymous
+//   namespaces, also in a reopened block, have distinct result types (`f_ret`,
+//   `f_ret_2`, ...), since the namespace's lookup finds the names of both.
+// upstream: declares an `f_ret` in each, which lookup finds as ambiguous.
+// Source: functions.md "Return values" and "Overloading"; objects.md "Unnamed objects"
+//   (`_` names an anonymous namespace).
+// upstream-cpp1-error: is ambiguous
+// upstream-cpp1-error: split_ret
+#include <iostream>
+#include <string>
+
+N: namespace = {
+    split: (x: int) -> (lo: int, hi: int) = { lo = x % 10; hi = x / 10; }
+    _: namespace = {
+        split: (x: std::string) -> (lo: int, hi: int) = { lo = 0; hi = cpp2::unchecked_narrow<int>(x.ssize()); }
+    }
+    use: () -> int = split(42).lo + split(std::string("abc")).hi;
+}
+N: namespace = {
+    _: namespace = {
+        split: (x: double) -> (lo: int, hi: int) = { lo = 1; hi = cpp2::unchecked_narrow<int>(x * 10); }
+    }
+    scaled: () -> int = split(2.5).hi;
+}
+_: namespace = {
+    pair: (x: int) -> (a: int, b: int) = { a = x; b = x + 1; }
+}
+pair: (x: std::string) -> (a: int, b: int) = { a = cpp2::unchecked_narrow<int>(x.ssize()); b = 0; }
+
+main: () = {
+    std::cout << N::use() << " " << N::scaled() << "\n";
+    std::cout << pair(3).b << " " << pair(std::string("ab")).a << "\n";
+}

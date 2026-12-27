@@ -1,0 +1,12 @@
+// cppfrontier: rejects a returned literal that the result type cannot hold.
+// upstream: prints 44, the truncated value.
+// errors-from: clang
+// expect-error: '300' does not fit in the result, of type u8 (0 to 255)
+// upstream-output: 44
+#include <iostream>
+
+f: () -> u8 = { return 300; }
+
+main: () = {
+    std::cout << (f() as int) << "\n";
+}

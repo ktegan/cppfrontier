@@ -1,0 +1,29 @@
+a+b=(5, 7, 9) a*3=(3, 6, 9) a.b=32
+|b|=8.7750 size=3 a[2]=3
+c=(10, 2, 3) a==c: false a<c: true
+m*I:
+       1      2      3
+       4      5      6
+m*mT:
+      14     32
+      32     77
+mT*m:
+      17     22     27
+      22     29     36
+      27     36     45
+m(a)=(14, 32)
+sum=10 sum()=0 product=28
+all_positive=true false
+max_of=9 3 evens=3
+mean=2.50
+n=8 mean=5.000 var=4.5714 sd=2.1381 range=[2, 9]
+gcd=21 6 5
+pow_mod=582344008 0
+primes: 97 101 103 107 109 113 big: true false
+18! = 6402373705728000
+20! = 2432902008176640000
+22! overflows
+collatz best=27 steps=111
+narrow: true false -128 false
+q16: 98304 -147456 product=-3.375
+q16 overflow: false

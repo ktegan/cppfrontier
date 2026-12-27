@@ -1,0 +1,25 @@
+// Source: metafunctions.md "@enum": an enumerator whose value calls a later
+// function is defined after all type definitions, and so is one whose value
+// names it, `green` and `blue`, so neither waits for the other in the type;
+// a constant and an object of the program use the values.
+color: @enum<i32> type = {
+    red := first();
+    green := red_plus(step()) + red.get_raw_value();
+    blue := green.get_raw_value() + 3;
+}
+first: () -> i32 == 5;
+step: () -> i32 == 10;
+red_plus: (x: i32) -> i32 == first() + x;
+k: i32 == color::blue.get_raw_value();
+arr: std::array<int, k> = ();
+n: namespace = {
+    level: @enum<u8> type = {
+        low := 1;
+        high := low.get_raw_value() + scale;
+    }
+    scale: u8 == 4;
+}
+main: () = {
+    std::cout << color::green.to_string() << " " << color::green.get_raw_value() << " " << k
+              << " " << arr.size() << " " << (n::level::high.get_raw_value() as int) << "\n";
+}

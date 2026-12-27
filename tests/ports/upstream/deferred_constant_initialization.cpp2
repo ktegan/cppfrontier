@@ -1,0 +1,12 @@
+// cppfrontier: prints 4. The first assignment of an uninitialized local takes a
+//   constant that fits without narrowing.
+// upstream: narrows it in a function of its runtime, where it is no longer a
+//   constant.
+// upstream-cpp1-error: narrowing conversion
+#include <iostream>
+n: () -> std::size_t == 5;
+main: () = {
+    x: int;
+    x = sizeof(int);
+    std::cout << x << "\n";
+}

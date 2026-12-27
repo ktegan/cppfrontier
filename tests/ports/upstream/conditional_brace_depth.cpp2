@@ -1,0 +1,12 @@
+// cppfrontier: prints 11. Only the first branch of an `#if` sets the brace depth
+//   after the `#endif`.
+// upstream: counts the braces of every branch.
+// upstream-error: end of file reached with 1 missing } to match earlier {
+#include <iostream>
+#if 1
+int g() { return 1; }
+#elif 0
+int g() {
+#endif
+f: () -> int = 1;
+main: () = { std::cout << g() << f() << "\n"; }

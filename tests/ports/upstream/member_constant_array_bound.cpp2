@@ -1,0 +1,16 @@
+// cppfrontier: a constant of a type is defined in its class, so a later member's
+//   type can use it.
+// upstream: only declares it there, and defines it after the type (#1221).
+// upstream-cpp1-error: is not usable in a constant expression
+#include <array>
+#include <iostream>
+
+buffer: type = {
+    size: int == 4;
+    public data: std::array<int, size> = ();
+}
+
+main: () = {
+    b: buffer = ();
+    std::cout << b.data.size() << "\n";
+}

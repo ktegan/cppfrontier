@@ -1,0 +1,13 @@
+f      = ((3*x^3 + 2*x*y) + -(x + 4))
+df/dx  = (((0*x^3 + 3*3*x^2*1) + ((0*x + 2*1)*y + 2*x*0)) + -(1 + 0))
+simpl. = ((3*3*x^2 + 2*y) + -1)
+df/dy  = 2*x
+depth after simplify 0
+  = 38
+  = 45
+  = 45
+  error: unbound z
+nodes 34/16 -> 12/6
+[x][7][y^2]
+x -1 
+81 x

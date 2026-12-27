@@ -1,0 +1,11 @@
+// cppfrontier: prints 1. The result of `<=>` may be compared with a literal 0.
+// upstream: passes the 0 to its comparison as an `int`.
+// upstream-cpp1-error: for incompatible types
+#include <compare>
+#include <iostream>
+
+main: () = {
+    a := 1;
+    b := 2;
+    std::cout << ((a <=> b) < 0) << "\n";
+}

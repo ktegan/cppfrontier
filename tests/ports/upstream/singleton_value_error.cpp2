@@ -1,0 +1,15 @@
+// cppfrontier: rejects the combination, since `@value` makes the singleton copyable.
+// upstream: prints 12. `s` is a copy of the singleton.
+// expect-error: '@value' cannot follow '@singleton'
+// upstream-output: 12
+#include <iostream>
+S: @singleton @value type = {
+    x: int = 1;
+    set: (inout this, n: int) = { x = n; }
+    get: (this) -> int = x;
+}
+main: () = {
+    s := S::instance();
+    s.set(2);
+    std::cout << S::instance().get() << s.get() << "\n";
+}

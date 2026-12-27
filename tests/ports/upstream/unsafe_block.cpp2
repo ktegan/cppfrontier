@@ -1,0 +1,13 @@
+// cppfrontier: prints 2. Pointer arithmetic is allowed in an `unsafe` block.
+// upstream: has no such block.
+// upstream-error: invalid statement encountered inside a compound-statement (at 'unsafe')
+#include <iostream>
+
+main: () = {
+    a: std::array<int, 2> = (1, 2);
+    unsafe {
+        p := a[0]&;
+        p++;
+        std::cout << p* << "\n";
+    }
+}

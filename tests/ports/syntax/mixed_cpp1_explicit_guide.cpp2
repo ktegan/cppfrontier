@@ -1,0 +1,31 @@
+// Source: UPSTREAM_DIFFERENCES.md typed `forward` constructor parameters: a
+// type template that a Cpp1 line declares a deduction guide for gets no
+// generated guide, which would be ambiguous with it, also when the guide is
+// `explicit` or `explicit(b)` or spans lines.
+#include <iostream>
+#include <string>
+box: <T> type = {
+    public v: T = ();
+    operator=: (out this, forward x: T) = { v = x; }
+}
+crate: <T> type = {
+    public v: T = ();
+    operator=: (out this, forward x: T) = { v = x; }
+}
+bag: <T> type = {
+    public v: T = ();
+    operator=: (out this, forward x: T) = { v = x; }
+}
+template<typename T> explicit box(T) -> box<T>;
+template<typename T> explicit(true) crate(T) -> crate<T>;
+template<typename T>
+bag(T)
+    -> bag<T>;
+main: () = {
+    n := 3;
+    s: std::string = "s";
+    b: box = (n);
+    c: crate = (s);
+    g: bag = (4.5);
+    std::cout << b.v << c.v << g.v << "\n";
+}

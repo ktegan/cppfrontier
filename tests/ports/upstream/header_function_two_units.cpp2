@@ -1,0 +1,9 @@
+// cppfrontier: prints 2. A function in a header is `inline`, so two translation units
+//   may include the header.
+// upstream: defines it non-inline in each, so the program does not link.
+// link: header_function_two_units.tu.cpp2
+// upstream-cpp1-error: ld returned 1 exit status
+#include <iostream>
+#include "header_function_two_units.h2"
+int other();
+main: () = { std::cout << one() + other() << "\n"; }

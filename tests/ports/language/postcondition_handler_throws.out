@@ -1,0 +1,18 @@
+make value local
+drop value local
+caught value
+caught expression
+make result
+drop result
+caught result
+caught name
+caught named
+caught falls off
+caught in try
+caught named in try
+s 1
+2 make value local
+drop value local
+4 3 make result
+result
+drop result

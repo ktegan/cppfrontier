@@ -1,0 +1,30 @@
+// Source: LANGUAGE.md "Moves": the assertion in `asserted` copies its
+// argument, so what moves does not depend on whether contracts are checked.
+#include <iostream>
+
+noisy: type = {
+    operator=: (out this) = { }
+    operator=: (out this, that) = { std::cout << "copy "; }
+    operator=: (out this, move that) = { std::cout << "move "; }
+}
+
+valid: (copy n: noisy) -> bool = { _ = n; return true; }
+use: (copy n: noisy) = { _ = n; }
+
+asserted: (copy n: noisy) = {
+    use(n);
+    assert(valid(n));
+}
+
+used: (copy n: noisy) = {
+    assert(valid(n));
+    use(move n);
+}
+
+main: () = {
+    n: noisy = ();
+    asserted(n);
+    std::cout << "\n";
+    used(move n);
+    std::cout << "\n";
+}

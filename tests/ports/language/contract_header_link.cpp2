@@ -1,0 +1,20 @@
+// Two translation units include a `.h2` header that declares a contract
+// group and functions with contracts; the group is one object shared by both
+// units, so it counts the violations of both, and each violation reports the
+// header's line of its `pre`, `post` or `assert`.
+// link: contract_header_link.tu.cpp2
+#include "contract_header_link.h2"
+
+auto other_unit() -> int;
+
+main: () = {
+    std::cout << "main unit\n";
+    m: meter = 5;
+    m = -1;
+    m.add(1);
+    _ = m;
+    std::cout << halve(4) << " " << halve(3) << " " << bounded(10) << "\n";
+    std::cout << "other unit\n";
+    std::cout << other_unit() << "\n";
+    std::cout << violations << " violations\n";
+}

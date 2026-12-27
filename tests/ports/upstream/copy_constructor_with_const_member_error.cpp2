@@ -1,0 +1,12 @@
+// cppfrontier: rejects a copy constructor whose generated assignment would assign a
+//   `const` member, and says how to do without the assignment.
+// upstream: emits the assignment, which does not compile.
+// expect-error: 'n' is const, so the 'operator=: (inout this, that)' generated from
+// upstream-cpp1-error: assignment of read-only member
+X: type = {
+    n: const int = 1;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { }
+}
+
+main: () = { }

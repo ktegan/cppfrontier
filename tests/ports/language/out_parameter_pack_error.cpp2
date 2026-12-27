@@ -1,0 +1,11 @@
+// Source: functions.md "Parameters": an `out` parameter is initialized by
+// the function, which cannot initialize each element of a pack. Upstream
+// rejects it alike ("a variadic parameter cannot be 'out'").
+// expect-error: (6,17): error: an 'out' parameter cannot be a pack
+set: (out x: int) -> bool = { x = 7; return true; }
+set_all: (out xs...: int) = { _ = (... && set(out xs)); }
+main: () = {
+    a: int;
+    b: int;
+    set_all(out a, out b);
+}

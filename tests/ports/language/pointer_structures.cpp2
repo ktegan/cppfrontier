@@ -1,0 +1,117 @@
+// Source: Cpp1 data-structure exercises: a binary search tree that owns its
+// children through std::unique_ptr and points to its parent with a raw
+// pointer, an insertion through a pointer to the owning slot, a dispatch
+// table of function pointers, and views of a buffer through std::span.
+// objects.md and common.md: `*T` is a pointer, `p*` dereferences and `x&`
+// takes an address; `unique.new<T>` allocates; null is never assigned to a
+// raw pointer, so an absent parent is a pointer to the node itself.
+// Upstream spells the @struct constructor's function pointer parameter
+// type with its name inside, `int(*apply_)(...)`, in its requires clause,
+// so its output does not compile.
+Node: type = {
+    public key: int = 0;
+    public left: std::unique_ptr<Node> = ();
+    public right: std::unique_ptr<Node> = ();
+    public parent: *Node;
+
+    operator=: (out this, k: int, p: *Node) = {
+        key = k;
+        parent = p;
+    }
+    is_root: (this) -> bool = parent == this&;
+}
+
+Tree: type = {
+    root: std::unique_ptr<Node> = ();
+    count: int = 0;
+
+    operator=: (out this) = { }
+
+    // The slot that owns the node for `key`, and that node's parent.
+    insert: (inout this, key: int) = {
+        slot: *std::unique_ptr<Node> = root&;
+        parent: *Node = slot*.get();
+        while slot*.get() != nullptr {
+            parent = slot*.get();
+            if key < parent*.key { slot = parent*.left&; }
+            else { slot = parent*.right&; }
+        }
+        slot* = unique.new<Node>(key, parent);
+        if slot*.get() == root.get() { root*.parent = root.get(); }
+        count++;
+    }
+
+    walk: (this, visit: *(key: int, depth: int) -> void) = {
+        walk_from(root.get(), 0, visit);
+    }
+    walk_from: (this, n: *const Node, depth: int, visit: *(key: int, depth: int) -> void) = {
+        if n == nullptr { return; }
+        walk_from(n*.left.get(), depth + 1, visit);
+        visit(n*.key, depth);
+        walk_from(n*.right.get(), depth + 1, visit);
+    }
+
+    // The path of keys from the node for `key` up to the root.
+    path_up: (this, key: int) -> std::vector<int> = {
+        result: std::vector<int> = ();
+        n: *const Node = root.get();
+        while n != nullptr && n*.key != key {
+            if key < n*.key { n = n*.left.get(); } else { n = n*.right.get(); }
+        }
+        if n == nullptr { return result; }
+        while !n*.is_root() next n = n*.parent { result.push_back(n*.key); }
+        result.push_back(n*.key);
+        return result;
+    }
+    size: (this) -> int = count;
+}
+
+print_key: (key: int, depth: int) = { std::cout << key << "@" << depth << " "; }
+print_bare: (key: int, depth: int) = { _ = depth; std::cout << key << " "; }
+
+add: (a: int, b: int) -> int = a + b;
+sub: (a: int, b: int) -> int = a - b;
+mul: (a: int, b: int) -> int = a * b;
+
+Op: @struct type = {
+    symbol: char;
+    apply: *(a: int, b: int) -> int;
+}
+
+sum_span: (s: std::span<const int>) -> int = {
+    total := 0;
+    for s do (e) total += e;
+    return total;
+}
+
+main: () = {
+    t: Tree = ();
+    for (5, 3, 8, 1, 4, 7, 9, 2) do (k) t.insert(k);
+    t.walk(print_key&);
+    std::cout << "\n";
+    visitors: std::array<*(key: int, depth: int) -> void, 2> = (print_bare&, print_key&);
+    t.walk(visitors[0]);
+    std::cout << "\nsize " << t.size() << "\n";
+    for (2, 9, 5, 6) do (k) {
+        std::cout << "path " << k << ":";
+        for t.path_up(k) do (step) std::cout << " " << step;
+        std::cout << "\n";
+    }
+
+    ops: std::vector<Op> = (('+', add&), ('-', sub&), ('*', mul&));
+    for ops do (op) std::cout << "7 " << op.symbol << " 3 = " << op.apply(7, 3) << "\n";
+    chosen: *const Op = ops[2]&;
+    std::cout << "chosen " << chosen*.symbol << " " << chosen*.apply(6, 7) << "\n";
+
+    buffer: std::vector<int> = (1, 2, 3, 4, 5, 6);
+    whole: std::span<const int> = buffer;
+    std::cout << "spans " << sum_span(whole) << " " << sum_span(whole.first(2)) << " "
+              << sum_span(whole.subspan(3)) << "\n";
+
+    value := 10;
+    p: *int = value&;
+    pp: **int = p&;
+    ppp: ***int = pp&;
+    ppp*** += 5;
+    std::cout << "value " << value << " " << (pp* == p) << " " << (ppp** == p) << "\n";
+}

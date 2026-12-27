@@ -1,0 +1,15 @@
+ready before: false
+jobs: 2, ready after: true, value 40
+late: 0.5
+jobs: 7
+  a=2  and=1  cat=2  dog=2  down=1  sat=2  the=2
+buffer sum 3
+buffer sum 5
+owned: 2
+hits before cancel: 3
+gave up after 2
+succeeded on attempt 3
+  retry after attempt 1
+  retry after attempt 1
+  retry after attempt 2
+total jobs: 24

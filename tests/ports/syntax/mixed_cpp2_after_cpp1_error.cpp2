@@ -1,0 +1,14 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2: a Cpp2 declaration begins a
+// line, so one after a Cpp1 declaration on its line, after its `;` or the `}`
+// of a namespace, would be copied as Cpp1 text; it is reported where it
+// begins. Code after a `}` that continues the Cpp1 declaration, `} s;`, a
+// comment, or a `:` inside Cpp1 braces or a conditional expression, is not.
+// expect-error: (12,28): error: a Cpp2 declaration after Cpp1 code on its line is read as Cpp1 - a Cpp2 declaration begins a line of its own
+// expect-error: (13,12): error: a Cpp2 declaration after Cpp1 code on its line is read as Cpp1 - a Cpp2 declaration begins a line of its own
+#include <iostream>
+struct S { int v; } s; int c = 1 ? 2 : 3;
+namespace M { int q; } // end: M
+struct T { public: int t; };
+namespace N { int a = 1; } f: () -> int = 1;
+int b = 2; g: () -> int = 2;
+main: () = std::cout << f() << g() << "\n";

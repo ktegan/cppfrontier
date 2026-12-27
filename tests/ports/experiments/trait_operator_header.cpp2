@@ -1,0 +1,19 @@
+// Experiment trait: a header's trait with an operator, implemented and used
+// in the file that includes it.
+// flags: -experiment=trait
+#include <iostream>
+#include <string>
+#include <utility>
+#include "trait_operator_header.h2"
+Repeat: @impl<geometry::Scale<int>> @struct type = { s: std::string = ""; operator*: (this, k: int) -> Repeat = { r: Repeat = (); for 0 ..< k do (_) { r.s += s; } return r; } }
+D: @impl<geometry::Scale<double>> @struct type = { x: double = 0; operator*: (this, k: double) -> D = D(x * k); }
+tripled: <T: geometry::Scale<int>> (x: T) -> T = x * 3;
+point: () -> std::pair<double, double> = {
+    using geometry::Scale;
+    p: std::pair<double, double> = (1.5, 2.5);
+    return p * 2.0;
+}
+main: () = {
+    p := point();
+    std::cout << p.first << " " << geometry::halved(p).second << " " << geometry::halved(D(5)).x << " " << tripled(Repeat("ab")).s << "\n";
+}

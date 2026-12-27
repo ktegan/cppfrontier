@@ -1,0 +1,28 @@
+// Experiment typed-throws (docs/EXPERIMENTS.md): an error that is ignored,
+// returned without `?`, or of a type that does not convert is an error.
+// flags: -experiment=typed-throws
+// cxx-std: c++23
+// errors-from: clang
+// expect-error: the error of 'f()' is ignored - return it with 'f()?', test the result, or ignore it with '_ = f();'
+// expect-error: 'f()' is a 'std::expected<int, std::string>', not the 'int' that this function returns - write 'f()?' to return its value or its error
+// expect-error: is a 'std::unexpected<std::string>', not the 'int' that this function returns - write 'throw(error);' to return an error
+// expect-error: the error type 'int' does not convert to 'std::string', the error type of this function
+// expect-error: the error type 'std::string' does not convert to 'int', the error type of this function
+#include <expected>
+#include <string>
+
+f: () throws(std::string) -> int = { throw("a"); }
+
+without_question: () throws(std::string) -> int = { return f(); }
+cpp1_error: () throws(std::string) -> int = { return std::unexpected(std::string("a")); }
+wrong_throw: () throws(std::string) -> int = { throw(1); }
+wrong_callee: () throws(int) -> int = f()?;
+
+// A std::expected may be the value.
+nested: () throws(int) -> std::expected<int, std::string> = { return f(); }
+
+main: () = {
+    f();
+    _ = f();
+    _ = nested();
+}

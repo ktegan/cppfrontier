@@ -1,0 +1,12 @@
+// cppfrontier: prints -1. A `catch` handler may initialize a local that the `try`
+//   block's last statement initializes.
+// upstream: emits an assignment to the uninitialized local in the handler.
+// upstream-cpp1-error: cpp2::impl::deferred_init<int>
+#include <iostream>
+f: () -> int = { throw(1); }
+main: () = {
+    n: int;
+    try { n = f(); }
+    catch (_) { n = -1; }
+    std::cout << n << "\n";
+}

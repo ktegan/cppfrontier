@@ -1,0 +1,23 @@
+// docs/experiments/trait.md: a header's trait with generic functions, implemented by
+// a type template, and with a function without `this` that the result type chooses.
+// flags: -experiment=trait
+#include "trait_generic_function_header.h2"
+using lib::Show;
+Buf: @impl<lib::Sink> @struct type = { text: std::string = ""; put: (inout this, s: std::string) = { text += s; } }
+N: @impl<lib::Show> @struct type = {
+    n: int;
+    show: <S: lib::Sink> (this, inout s: S) = { s.put(std::to_string(n)); }
+    from: <T> (x: T) -> N = N(x);
+}
+Pair: @impl<lib::Show> @struct <A: lib::Show, B: lib::Show> type = {
+    a: A; b: B;
+    show: <S: lib::Sink> (this, inout s: S) = { a.show(s); s.put(","); b.show_twice(s); }
+    from: <T> (x: T) -> Pair<A, B> = Pair<A, B>(A::from(x), B::from(x));
+}
+make: <T: lib::Show> (x: int) -> T = T::from(x);
+main: () = {
+    p := make<Pair<N, Pair<N, N>>>(7);
+    b: Buf = ();
+    p.show_twice(b);
+    std::cout << b.text << "\n";
+}

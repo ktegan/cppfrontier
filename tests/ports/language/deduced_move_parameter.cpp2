@@ -1,0 +1,17 @@
+// Source: functions.md "parameters": a `move` parameter takes rvalues. A
+// deduced one accepts a `move` argument and a temporary, and `move x` moves it on.
+// It reads values that were moved from, to show what a move leaves.
+// flags: -no-use-after-move
+sink: (copy s: std::string) = { std::cout << "[" << s << "]"; }
+f: <T> (move x: T) = { sink(move x); }
+p: (move xs...: std::string) = { (sink(move xs), ...); }
+main: () = {
+    s: std::string = "a";
+    f(move s);
+    f(std::string("b"));
+    l := :(move x: _) = sink(move x);
+    t: std::string = "c";
+    l(move t);
+    p(std::string("d"), std::string("e"));
+    std::cout << " " << s.empty() << "\n";
+}

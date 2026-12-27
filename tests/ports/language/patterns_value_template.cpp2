@@ -1,0 +1,7 @@
+// Source: docs/experiments/patterns.md bindings: `is P as v` binds the
+// subject itself for a template `P`, also a template of values only.
+Val: <N: int> type = { public n: int = N; }
+main: () = {
+    v: Val<3> = ();
+    std::cout << inspect v -> int { is Val as w = w.n; is _ = 0; } << "\n";
+}

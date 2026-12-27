@@ -1,0 +1,14 @@
+// Experiment trait: a call finds a trait's function only where the trait is in
+// scope; the error names the trait.
+// flags: -experiment=trait
+// errors-from: clang
+// expect-error: no 'show' can be called as 'obj.show(...)' or 'show(obj, ...)', where the object is 'int' and the arguments are none; the trait 'lib::Show' has a function 'show', which a call finds where the trait is in scope, as after 'using lib::Show;', and the type implements it
+#include <string>
+lib: namespace = {
+    Show: @trait type = { show: (this) -> std::string; }
+    Show_int: @impl<Show, int> type = { show: (x: int) -> std::string = "int"; }
+}
+main: () = {
+    n := 3;
+    _ = n.show();
+}

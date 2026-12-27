@@ -1,0 +1,16 @@
+// Source: mixed.md side-by-side Cpp1 and Cpp2, and LANGUAGE.md "Declaration
+// starts": a guard whose `#ifndef` follows the end of a block comment still
+// encloses all code, so the declarations and definitions are emitted inside
+// it, after its `#define`, and the leading directives are copied from their
+// `#`.
+#include <iostream>
+/* the guard
+   of this file */ #ifndef MIXED_COMMENT_GUARD
+#define MIXED_COMMENT_GUARD
+/* a constant
+ */ #define BASE 3
+f: () -> int = BASE;
+main: () = {
+    std::cout << f() << "\n";
+}
+#endif

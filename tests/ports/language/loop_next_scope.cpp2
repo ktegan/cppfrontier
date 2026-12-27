@@ -1,0 +1,28 @@
+// Source: functions.md "Loops": a `next` clause is performed at the end of
+// each loop body execution, and `do (e)` declares the body's parameter, so
+// the `next` clause, written before it, names the enclosing object even where
+// the parameter has the same name. Upstream emits the `next` clause inside
+// the parameter's scope, so it changes the parameter.
+#include <iostream>
+#include <string>
+#include <vector>
+
+main: () = {
+    v: std::vector<int> = (10, 20, 30);
+    i := 0;
+    for v next i++ do (copy i) { std::cout << i << " "; }
+    std::cout << "i=" << i << "\n";
+
+    x := 100;
+    for v next x += 1 do (inout x) { x += 1; }
+    std::cout << "x=" << x << " v=" << v[0] << "," << v[1] << "," << v[2] << "\n";
+
+    s: std::string = "";
+    lp: for v next s += "+" do (s: int) {
+        for v do (t) {
+            if t > s { continue lp; }
+        }
+        if s == 31 { break; }
+    }
+    std::cout << "s=" << s << "\n";
+}

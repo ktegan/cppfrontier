@@ -1,0 +1,10 @@
+// cppfrontier: prints 02. `(xs...)` iterates over the pack, also an empty one.
+// upstream: iterates over `{ xs... }`, whose type an empty pack does not give.
+// upstream-cpp1-error: unable to deduce
+#include <iostream>
+count: (xs...) -> int = {
+    n: int = 0;
+    for (xs...) do (_) { n++; }
+    return n;
+}
+main: () = { std::cout << count() << count(1, 2) << "\n"; }

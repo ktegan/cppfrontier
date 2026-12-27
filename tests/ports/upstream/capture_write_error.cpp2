@@ -1,0 +1,12 @@
+// cppfrontier: rejects a change of a capture `x$`, a read-only copy.
+// upstream: the change is of the function expression's own copy, so each call of
+//   the counter changes it and `n` keeps its value; prints 120.
+// expect-error: 'n$' is a read-only copy - to change 'n' itself, write 'n&$*' or take it as an 'inout' parameter
+// upstream-output: 120
+#include <iostream>
+main: () = {
+    n: int = 0;
+    next := :() -> int = { n$++; return n$; };
+    std::cout << next();
+    std::cout << next() << n << "\n";
+}

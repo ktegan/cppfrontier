@@ -1,0 +1,11 @@
+// cppfrontier: a function expression may capture a pack, `[..._0 = xs]`.
+// upstream: captures it as one object, `[_0 = xs]`.
+// upstream-cpp1-error: operand of fold expression has no unexpanded parameter packs
+#include <iostream>
+
+sum: (xs...: _) -> int = {
+    f := :() -> int = (xs$ + ...);
+    return f();
+}
+
+main: () = { std::cout << sum(1, 2) << "\n"; }

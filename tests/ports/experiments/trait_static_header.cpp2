@@ -1,0 +1,12 @@
+// Experiment trait: functions without `this` of the traits of a header.
+// flags: -experiment=trait
+#include "trait_static_header.h2"
+Q: @struct @impl<lib::Default> type = { y: int = 0; make: () -> Q = Q(5); }
+Default_bool: @impl<lib::Parse<std::string>, Q> type = { parse: (s: std::string) -> std::optional<Q> = Q(s.ssize()); }
+get: <T: lib::Default> () -> int = T::two().ssize();
+other: () = { using lib::Default; std::cout << int::make() << lib::P::make().x << "\n"; }
+read: <T: lib::Parse<std::string>> (s: std::string) -> T = T::parse(s)*;
+main: () = {
+    std::cout << lib::fresh<lib::P>().x << lib::fresh<int>() << lib::fresh<Q>().y << get<int>() << get<Q>() << Q::two()[1].y << read<Q>("abcd").y << "\n";
+    other();
+}

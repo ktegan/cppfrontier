@@ -1,0 +1,28 @@
+// Source: written for cppfrontier as a larger program split into a header
+// and two translation units. Exercises: a matrix library in a `.h2`
+// header, a class template with int parameters, a member operator template,
+// free function templates, a non-template function, a type alias, a
+// namespace-scope counter and an == constant, used by both units, which
+// link because the header's definitions are inline. Upstream: a list
+// initializing a matrix through its std::initializer_list constructor, and
+// the member operator* template, neither of which upstream's Cpp1 compiles.
+// link: linalg_split.tu.cpp2
+#include "linalg_split.h2"
+
+auto second_unit_report() -> std::string;
+
+main: () = {
+    using linalg::matrix;
+    a: matrix<int, 2, 3> = ((1, 2, 3), (4, 5, 6));
+    b := a.transpose();
+    std::cout << "a =\n" << a.to_string() << "a^T =\n" << b.to_string();
+    std::cout << "a * a^T =\n" << (a * b).to_string();
+    std::cout << "a^T * a =\n" << (b * a).to_string();
+    std::cout << "a + a =\n" << (a + a).to_string();
+    std::cout << "fib(10..15):";
+    for 10 ..= 15 do (n) { std::cout << " " << linalg::fibonacci(n); }
+    std::cout << "\n";
+    std::cout << second_unit_report();
+    std::cout << "products so far: " << linalg::products << "\n";
+    std::cout << "rows of a: " << matrix<int, 2, 3>::rows() << ", cols " << matrix<int, 2, 3>::cols() << "\n";
+}

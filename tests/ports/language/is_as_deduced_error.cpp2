@@ -1,0 +1,25 @@
+// Source: expressions.md: `x as T` converts to a type `T`, and `x is C`
+// tests one; only the whole `is _` matches anything. A deduced type after
+// `as` or `is`, or in its template arguments, names no type: `as _`,
+// `as *_`, `is std::vector<_>` and `is auto` are errors, also in an
+// inspect alternative and an interpolation. Upstream rejects `as _` and
+// `as *_`, emits `true` for `is *_`, and emits Cpp1 that does not compile
+// for the others.
+// expect-error: (18,11): error: 'as' needs a type, but this one is deduced
+// expect-error: (19,16): error: 'as' needs a type, but this one is deduced
+// expect-error: (20,26): error: 'as' needs a type, but this one is deduced
+// expect-error: (21,16): error: 'is' needs a type, but this one is deduced; name the type, as in 'x is int'; only a whole 'is _' matches any type
+// expect-error: (22,11): error: 'is' needs a type, but this one is deduced
+// expect-error: (23,43): error: 'is' needs a type, but this one is deduced
+// expect-error: (24,31): error: 'as' needs a type, but this one is deduced
+main: () = {
+    x := 3;
+    _ = x is _;
+    _ = x as _;
+    _ = x& as *_;
+    _ = x as std::vector<_>;
+    _ = x& is *_;
+    _ = x is auto;
+    _ = inspect x -> int { is std::vector<_> = 1; is _ = 2; };
+    std::cout << "(x as const _)$\n";
+}

@@ -1,0 +1,57 @@
+// Experiment trait: a trait that requires those of its operators, as Rust's
+// 'Num', operators that a trait provides, and both forms of '-' in one trait.
+// flags: -experiment=trait
+#include <compare>
+#include <iostream>
+#include <string>
+#include <vector>
+Neg: @trait type = { operator-: (this) -> Self; }
+Add: @trait type = { operator+: (this, other: Self) -> Self; }
+Sub: @trait type = {
+    this: Neg; this: Add;
+    operator-: (this, other: Self) -> Self = this + -other;
+}
+Mul: @trait type = { operator*: (this, other: Self) -> Self; }
+Num: @trait type = {
+    this: Sub; this: Mul;
+    zero: () -> Self;
+    squared: (this) -> Self = this * this;
+}
+Neg_any: @impl<Neg, T> <T: std::floating_point> type = { }
+Add_any: @impl<Add, T> <T: std::floating_point> type = { }
+Sub_any: @impl<Sub, T> <T: std::floating_point> type = { }
+Mul_any: @impl<Mul, T> <T: std::floating_point> type = { }
+Num_any: @impl<Num, T> <T: std::floating_point> type = { zero: () -> T = 0; }
+Gauss: @impl<Neg> @impl<Add> @impl<Sub> @impl<Mul> @impl<Num> @struct type = {
+    re: int = 0;
+    im: int = 0;
+    operator-: (this) -> Gauss = Gauss(-re, -im);
+    operator+: (this, that) -> Gauss = Gauss(re + that.re, im + that.im);
+    operator*: (this, that) -> Gauss = Gauss(re * that.re - im * that.im, re * that.im + im * that.re);
+    zero: () -> Gauss = Gauss();
+}
+dot: <T: Num> (a: std::vector<T>, b: std::vector<T>) -> T = {
+    result := T::zero();
+    for 0 ..< a.ssize() do (i) { result = result + a[i] * b[i]; }
+    return result;
+}
+spread: <T: Num> (a: T, b: T) -> T = (a - b) * (a - b) - (a * b + -b);
+
+// The other comparisons follow from an operator that a trait provides.
+Ordered: @trait type = {
+    key: (this) -> int;
+    operator<=>: (this, other: Self) -> std::strong_ordering = key() <=> other.key();
+    operator==: (this, other: Self) -> bool = key() == other.key();
+}
+Card: @impl<Ordered> @struct type = { rank: int = 0; suit: char = 'h'; key: (this) -> int = rank; }
+greatest: <T: Ordered> (a: T, b: T) -> T = { if a < b { return b; } return a; }
+main: () = {
+    x: std::vector<double> = (1.0, 2.0);
+    y: std::vector<double> = (3.0, 4.5);
+    std::cout << dot(x, y) << " " << spread(5.0, 3.0) << "\n";
+    g: std::vector<Gauss> = (Gauss(1, 2), Gauss(0, 1));
+    d := dot(g, g);
+    s := spread(g[0], g[1]);
+    std::cout << d.re << "," << d.im << " " << s.re << "," << s.im << " " << g[0].squared().im << "\n";
+    std::cout << greatest(Card(3), Card(9, 's')).suit << (Card(3) >= Card(3, 's')) << (Card(1) != Card(2)) << "\n";
+}

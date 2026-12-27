@@ -1,0 +1,29 @@
+// Source: hello-world.md "Order-independent by default" and namespaces.md
+// namespace aliases: a type alias, alias template, member type alias or
+// concept constraint that names a type through a namespace alias, or a chain
+// of them, declared later or earlier, follows the aliases it names, as the
+// declarations that name it follow it. Upstream emits them in source order.
+lib: namespace = {
+    Vec: <T> type = { public t: T = (); }
+    Num: <T> concept = std::integral<T>;
+    Pt: @value type = { public x: int = 4; }
+}
+VA: <T> type == S::Vec<T>;
+H: type = {
+    public v: VA<int> = ();
+    public p: P2 = ();
+    Loc: type == S::Pt;
+    public l: Loc = ();
+}
+fn: <T: S2::Num> (t: T) -> T = t + 1;
+X: namespace = {
+    Y: type = { public q: Z::Pt = (); }
+    Z: namespace == ::S2;
+}
+P2: type == S2::Pt;
+S2: namespace == S;
+S: namespace == lib;
+main: () = {
+    h: H = ();
+    std::cout << h.v.t << h.p.x << h.l.x << fn(1) << X::Y().q.x << "\n";
+}

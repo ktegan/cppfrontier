@@ -1,0 +1,24 @@
+// Experiment linear (docs/experiments/linear.md): a function expression's
+// body may read a linear capture `(move c)$`, which its closure holds
+// and destroys, and the outer value is consumed by the capture.
+// linear_capture_error.cpp2 is the rejected case.
+// flags: -experiment=linear
+#include <iostream>
+
+Handle: @linear type = {
+    public id: int;
+    operator=: (out this, id_: int) = { id = id_; }
+    release: (move this) = { }
+}
+
+peek: (h: Handle) = { std::cout << "peek " << h.id << "\n"; }
+
+main: () = {
+    a := Handle(1);
+    show := :() = { peek((move a)$); };
+    show();
+    show();
+    b := Handle(2);
+    again := :() = { peek((move b)$); std::cout << (move b)$.id << "\n"; };
+    again();
+}

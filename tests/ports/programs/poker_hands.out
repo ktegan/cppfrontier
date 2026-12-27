@@ -1,0 +1,26 @@
+Ah Kh Qh Jh Th -> straight_flush
+9c 9d 9h 9s 2c -> four_of_a_kind
+3c 3d 3h 7s 7c -> full_house
+2h 8h 4h Jh Kh -> flush
+Ac 2d 3h 4s 5c -> straight
+6c 7d 8h 9s Tc -> straight
+Qc Qd Qh 4s 2c -> three_of_a_kind
+Jc Jd 4h 4s Ac -> two_pair
+Tc Td 8h 7s 2c -> pair
+Ac Jd 8h 6s 3c -> high_card
+ranking:
+  Ah Kh Qh Jh Th
+  9c 9d 9h 9s 2c
+  3c 3d 3h 7s 7c
+  2h 8h 4h Jh Kh
+  6c 7d 8h 9s Tc
+  Ac 2d 3h 4s 5c
+  Qc Qd Qh 4s 2c
+  Jc Jd 4h 4s Ac
+  Tc Td 8h 7s 2c
+  Ac Jd 8h 6s 3c
+kicker decides: true, tie: true
+best of seven: pair with 5d 5h Js Qs Ks
+best of seven: straight_flush with As 3s 4s 5s 2s
+bad card 'Xx'
+bad card '1c'

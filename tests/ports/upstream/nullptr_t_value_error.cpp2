@@ -1,0 +1,12 @@
+// cppfrontier: rejects a pointer initialized from a value of type `std::nullptr_t`.
+// upstream: rejects only `nullptr`, `0` and `()`.
+// errors-from: clang
+// expect-error: pointer cannot be initialized to null or int
+// upstream-output: 1
+#include <cstddef>
+#include <iostream>
+
+main: () = {
+    p: *int = std::nullptr_t();
+    std::cout << (p == nullptr) << "\n";
+}

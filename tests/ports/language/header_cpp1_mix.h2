@@ -1,0 +1,28 @@
+// The header that header_cpp1_mix.cpp2 and header_cpp1_mix.tu.cpp2 include:
+// its own guard, directives whose block comments span lines, Cpp1 code that
+// calls Cpp2 functions declared after it and reads an object declared before
+// it, and objects shared by both units.
+#ifndef HEADER_CPP1_MIX_GUARD
+#define HEADER_CPP1_MIX_GUARD
+#include <string> /* for names,
+                     spanning a line */
+/* sizes */ #include <vector>
+#define MIX_SCALE(x) \
+    ((x) * 10)
+tally: std::vector<int> = (1, 2);
+
+struct cpp1_counter {
+    int bump() const { return next_id() + MIX_SCALE(static_cast<int>(tally.size())); }
+};
+template <typename T> auto cpp1_twice(T t) { return add_one(t) * 2; }
+
+mix: namespace = {
+    names: std::vector<std::string> = ();
+    log: (s: std::string) = names.push_back(s);
+}
+ids: int = 0;
+next_id: () -> int = { ids++; return ids; }
+add_one: <T> (t: T) -> T = t + 1;
+_: int = next_id();
+fmt: std::function<std::string(int)> = :(n: int) -> std::string = "#" + std::to_string(n);
+#endif

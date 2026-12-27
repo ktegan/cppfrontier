@@ -1,0 +1,26 @@
+// A literal converted by a call of an enumeration type, `color(4)` or
+// `(4).color()`, is checked against the enumeration's values
+// (narrowing-assignment): those of its fixed underlying type, or for an
+// unfixed one those of the smallest bit-field that holds its enumerators,
+// outside which the conversion is undefined. An enumeration of a header,
+// `std::byte`, is checked too.
+// errors-from: clang
+// expect-error: '4' does not fit in type color (0 to 3)
+// expect-error: '-1' does not fit in type color (0 to 3)
+// expect-error: '-5' does not fit in type sign (-4 to 3)
+// expect-error: '256' does not fit in type level (0 to 255)
+// expect-error: '256' does not fit in type std::byte (0 to 255)
+// expect-error: '4' does not fit in type color (0 to 3)
+#include <cstddef>
+enum color { red, green, blue };
+enum sign { minus = -2, plus = 3 };
+enum class level : unsigned char { low };
+main: () = {
+    _ = color(4);
+    _ = color(-1);
+    _ = sign(-5);
+    _ = level(256);
+    _ = std::byte(256);
+    _ = (4).color();
+    _ = int(color(3)) + int(sign(-4)) + int(sign(3)) + int(level(255)) + int(std::byte(255));
+}

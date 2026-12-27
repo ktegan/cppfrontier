@@ -1,0 +1,10 @@
+// cppfrontier: rejects a default argument in a function type.
+// upstream: accepts it, and drops the default.
+// expect-error: it cannot be 'this' or have a default
+// upstream-output:
+g: (x: int) -> int = x;
+
+main: () = {
+    f: *(x: int = 1) -> int = g&;
+    _ = f(1);
+}

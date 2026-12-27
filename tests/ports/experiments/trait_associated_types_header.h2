@@ -1,0 +1,32 @@
+lib: namespace = {
+    Iterator: @trait type = {
+        Item: type;
+        next: (inout this) -> std::optional<Item>;
+        collect: (inout this) -> std::vector<Item> = {
+            result: std::vector<Item> = ();
+            v: std::optional<Item> = next();
+            while v.has_value() next v = next() { result.push_back(v*); }
+            return result;
+        }
+        map: (inout this, f: std::function<(_: Item) -> int>) -> std::vector<int> = {
+            result: std::vector<int> = ();
+            for collect() do (x) { result.push_back(f(x)); }
+            return result;
+        }
+    }
+    Source: @trait type = {
+        Iter: Iterator;
+        iterate: (this) -> Iter;
+        first: (this) -> std::optional<Iterator_Item<Iter>> = {
+            i := iterate();
+            r := i.next();
+            _ = i;
+            return r;
+        }
+    }
+    sum: <I: Iterator> (inout it: I) -> I::Item requires std::integral<I::Item> = {
+        r: I::Item = 0;
+        for it.collect() do (x) { r += x; }
+        return r;
+    }
+}

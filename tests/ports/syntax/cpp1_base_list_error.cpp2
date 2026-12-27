@@ -1,0 +1,11 @@
+// Source: types.md "Base types": a base is declared in the type's body as
+// 'this: Base = ();', so a Cpp1 base list after the type's kind, or a base
+// member without 'this', is reported with that spelling, naming the base.
+// expect-error: (8,9): error: a base is declared in the type's body, as 'this: B = ();'
+// expect-error: (9,16): error: a base is declared in the type's body, as 'this: B = ();'
+// expect-error: (10,25): error: a base is declared as 'this: B = ();'
+B: type = { }
+D: type : B = { }
+E: @value type : public B = { }
+F: type = { x: int = 0; : B; }
+main: () = { }

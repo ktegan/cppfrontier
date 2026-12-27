@@ -1,0 +1,20 @@
+// Source: written for cppfrontier, LANGUAGE.md "Every path returns a value":
+// a call of a function that a Cpp1 line declares `[[noreturn]]` ends a path
+// also when the attribute is `__attribute__((noreturn))` or comes from a
+// macro of the file, directly or through another macro.
+#include <cstdlib>
+#include <iostream>
+#define NORETURN [[noreturn]]
+#define DIES NORETURN
+#define GNU_NORETURN(x) __attribute__((noreturn))
+NORETURN void fail(const char* message) { std::cerr << message << "\n"; std::exit(2); }
+DIES inline void die() { std::exit(3); }
+GNU_NORETURN(1) void quit(int code) { std::exit(code); }
+__attribute__((noreturn)) void stop() { std::exit(4); }
+pick: (n: int) -> int = { if n > 0 { return n; } fail("negative"); }
+twice: (n: int) -> int = { if n < 100 { return n * 2; } die(); }
+half: (n: int) -> int = { if n % 2 == 0 { return n / 2; } quit(5); }
+third: (n: int) -> int = { if n % 3 == 0 { return n / 3; } stop(); }
+main: () = {
+    std::cout << pick(3) << " " << twice(4) << " " << half(6) << " " << third(9) << "\n";
+}

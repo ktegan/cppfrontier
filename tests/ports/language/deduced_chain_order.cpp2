@@ -1,0 +1,22 @@
+// Source: functions.md "Return types": a function with a deduced return type
+// must be defined before a call uses it. One that a member initializer, a
+// function expression in one, a namespace object or a Cpp1 line calls is
+// defined ahead of that use with the later deduced functions it calls.
+// Upstream: emits the types and definitions in source order, so the uses do
+// not compile.
+#include <iostream>
+plain: type = { public k: int = other::t(); }
+other: type = { t: () -> _ = other2::u() * 2; }
+other2: type = { u: () -> _ = 3; }
+w: int = plain().k;
+expression: type = { public k: int = :() -> int = h();(); }
+h: () -> _ = 5;
+member: type = { public k: int = g(); }
+g: () -> _ = e() + 1;
+e: () -> _ = 7;
+f: () -> _ = d() + 1;
+int cpp1_value = f();
+d: () -> _ = 41;
+main: () = {
+    std::cout << w << " " << expression().k << " " << member().k << " " << cpp1_value << "\n";
+}

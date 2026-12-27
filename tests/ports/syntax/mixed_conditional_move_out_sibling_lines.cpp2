@@ -1,0 +1,25 @@
+// Source: LANGUAGE.md "Conditional regions": the lines of another branch of
+// an `#if` group, which are not compiled with a declaration, do not keep it
+// from moving out of its branch: `width`, in the `#else` branch, moves to
+// before `area` past the `#include`, the Cpp1 line naming `scale` and the
+// `#pragma pack` of the `#if` branch, and `scale` past the `#elif` branch's.
+#include <iostream>
+#define WIDE 0
+area: int == width * scale;
+#if WIDE
+#include <vector>
+#pragma pack(1)
+constexpr int scale_base = 3;
+width: int == 8;
+scale: int == 1;
+#elif WIDE + 1 > 2
+static_assert(sizeof(scale) > 0);
+scale: int == 2;
+width: int == 6;
+#else
+width: int == 4;
+scale: int == 5;
+#endif
+main: () = {
+    std::cout << area << "\n";
+}

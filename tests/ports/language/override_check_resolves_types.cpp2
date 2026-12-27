@@ -1,0 +1,43 @@
+// Source: types.md "virtual, override, and final": `missing-override` asks
+// for `override` only on a function whose parameter types are the base
+// function's: a template parameter of the derived type, or a name declared
+// in another namespace, spelled as the base spells its own, is another type,
+// so the function hides the base's rather than overriding it, also in an
+// expression in the type, as `std::array<int, N>` or `decltype(V())`.
+NB: <N: int> type = {
+    s: (virtual this, a: std::array<int, N>) -> int = 0;
+}
+ND: <N: int> type = {
+    this: NB<2> = ();
+    s: (this, a: std::array<int, N>) -> int = 3;
+}
+TB: <T> type = {
+    k: (virtual this, x: T) -> int = 0;
+}
+TD: <T> type = {
+    this: TB<int> = ();
+    k: (this, x: T) -> int = 7;
+}
+A: namespace = {
+    V: type = { }
+    Base: @polymorphic_base type = {
+        f: (virtual this, v: V) -> int = 1;
+        g: (virtual this, v: decltype(V())) -> int = 4;
+    }
+}
+B: namespace = {
+    V: type = { }
+    D: type = {
+        this: A::Base = ();
+        f: (this, v: V) -> int = 2;
+        g: (this, v: decltype(V())) -> int = 5;
+    }
+}
+main: () = {
+    t: TD<std::string> = ();
+    d: B::D = ();
+    base: *A::Base = d&;
+    n: ND<3> = ();
+    std::cout << t.k("a") << d.f(B::V()) << base*.f(A::V()) << n.s(std::array<int, 3>())
+              << d.g(B::V()) << base*.g(A::V()) << "\n";
+}

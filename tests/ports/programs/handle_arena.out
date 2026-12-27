@@ -1,0 +1,21 @@
+root
+  terrain [heightmap sum=30]
+  props
+    tree [trunk sum=5]
+      leaves [foliage sum=14]
+    rock
+path(e) = root/props/tree/leaves
+nodes 6, buffers 3
+removed 2; nodes 4, buffers 1
+root
+  terrain [heightmap sum=30]
+  props
+    rock
+e is stale handle
+f path root/props/bush
+bad is index out of range
+found heightmap at 0
+detached heightmap sum 30
+buffers 0
+ints total 24
+took 8, left 2

@@ -1,0 +1,11 @@
+// cppfrontier: rejects a deduced type in the type after `is`, other than a whole `_`.
+// upstream: prints 1. It accepts `is *_`.
+// expect-error: 'is' needs a type, but this one is deduced
+// upstream-output: 1
+#include <iostream>
+
+main: () = {
+    x: int = 1;
+    p := x&;
+    std::cout << (p is *_) << "\n";
+}

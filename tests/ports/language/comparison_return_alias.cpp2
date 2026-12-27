@@ -1,0 +1,37 @@
+// Source: types.md "operator<=>": a comparison's return type is checked
+// through the type aliases and namespace aliases declared here, so an alias
+// of a standard ordering category, or of bool for `==`, is accepted, and a
+// name only Cpp1 code declares is left to the Cpp1 compiler. Upstream
+// checks the spelling and rejects each of these.
+using cpp1_ordering = std::strong_ordering;
+ord: type == std::weak_ordering;
+ord2: type == ord;
+boolean: type == bool;
+S: namespace == std;
+version: type = {
+    major: int = 0;
+    operator=: (out this, m: int) = { major = m; }
+    operator<=>: (this, that) -> ord2 = major <=> that.major;
+    operator==: (this, that) -> boolean = major == that.major;
+}
+point: type = {
+    x: int = 0;
+    operator=: (out this, v: int) = { x = v; }
+    operator<=>: (this, that) -> S::strong_ordering = x <=> that.x;
+}
+cell: type = {
+    x: int = 0;
+    operator=: (out this, v: int) = { x = v; }
+    operator<=>: (this, that) -> cpp1_ordering = x <=> that.x;
+}
+main: () = {
+    a: version = 1;
+    b: version = 2;
+    std::cout << (a < b) << (a == b) << "\n";
+    p: point = 3;
+    q: point = 2;
+    std::cout << (p < q) << (p > q) << "\n";
+    c: cell = 1;
+    d: cell = 1;
+    std::cout << (c <= d) << "\n";
+}

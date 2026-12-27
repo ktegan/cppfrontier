@@ -1,0 +1,7 @@
+x / i / zero: inf
+x * i / zero: inf
+i / x / zero: inf
+i * i / zero: integer division by zero attempt detected
+i / i % zero: integer division by zero attempt detected
+2 2 1 1 0 8
+50 100 2

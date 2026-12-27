@@ -1,0 +1,9 @@
+empty           0 bytes, adler 00000001 | rle     0 | lz77     4
+runs           61 bytes, adler d3fd1771 | rle     8 | lz77    18
+prose         108 bytes, adler 0bb22628 | rle   212 | lz77    71
+binary-ish     13 bytes, adler 0a9b040d | rle    26 | lz77    14
+unique         36 bytes, adler 0aca0d2d | rle    72 | lz77    45
+long run     3007 bytes, adler f9879894 | rle    38 | lz77   327
+all round trips ok: true
+tokens: 'a' 'b' 'c' <3,9> 'x'
+decoded text: abcabcabcabcx

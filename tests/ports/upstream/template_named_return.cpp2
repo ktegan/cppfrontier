@@ -1,0 +1,9 @@
+// cppfrontier: names the type of a single named return inside the function's
+//   template.
+// upstream: declares its alias, `using next_ret = T;`, outside the template.
+// upstream-cpp1-error: does not name a type
+#include <iostream>
+
+next: <T> (x: T) -> (r: T) = { r = x + 1; }
+
+main: () = { std::cout << next(1) << "\n"; }

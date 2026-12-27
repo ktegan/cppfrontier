@@ -1,0 +1,7 @@
+// cppfrontier: rejects a template parameter declared twice.
+// upstream: emits both.
+// expect-error: template parameter 'T' is declared twice
+// upstream-cpp1-error: conflicting declaration
+f: <T, T> (x: T) = { _ = x; }
+
+main: () = { }

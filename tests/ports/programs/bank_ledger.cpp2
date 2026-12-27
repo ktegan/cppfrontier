@@ -1,0 +1,197 @@
+// Source: written for cppfrontier as a larger program that combines many
+// features. Exercises: a bank ledger: @value @ordered money and id types as
+// std::map keys, an implicit converting constructor, preconditions,
+// postconditions with $ captures and named returns, a contract group with
+// its own handler, and statement parameters. Upstream: a named return value
+// initialized on each path of an early return, which upstream reports as
+// initialized on one branch only.
+
+money: @value @ordered type = {
+    cents: i64 = 0;
+
+    operator=: (implicit out this, c: i64) = { cents = c; }
+
+    dollars: (d: i64, c: i64) -> money
+        pre(c >= 0 && c < 100)
+        = (d * 100 + c);
+
+    value: (this) -> i64 = cents;
+
+    operator+: (this, that) -> money = cents + that.cents;
+    operator-: (this, that) -> money = cents - that.cents;
+    operator*: (this, n: i64) -> money = cents * n;
+    operator+=: (inout this, that) -> forward money = { cents += that.cents; return this; }
+    operator-=: (inout this, that) -> forward money = { cents -= that.cents; return this; }
+
+    is_negative: (this) -> bool = cents < 0;
+
+    to_string: (this) -> std::string = {
+        sign: std::string = "";
+        if cents < 0 { sign = "-"; }
+        a := std::abs(cents);
+        c := a % 100;
+        pad: std::string = "";
+        if c < 10 { pad = "0"; }
+        return "(sign)$$(a / 100)$.(pad)$(c)$";
+    }
+}
+
+account_id: @value @ordered type = {
+    public id: i32 = 0;
+    operator=: (out this, i: i32) = { id = i; }
+}
+
+audit: cpp2::contract_group = ();
+
+account: type = {
+    public id: account_id = ();
+    public owner: std::string = "";
+    balance: money = ();
+    overdraft: money = ();
+    history: std::vector<std::pair<std::string, money>> = ();
+
+    operator=: (out this, i: account_id, o: std::string, limit: money)
+        pre(!limit.is_negative())
+    = {
+        id = i;
+        owner = o;
+        overdraft = limit;
+    }
+
+    operator=: (out this, that) = { }
+
+    get_balance: (this) -> money = balance;
+
+    deposit: (inout this, amount: money)
+        pre(amount > money(0), "deposit must be positive")
+        post(balance == balance$ + amount)
+    = {
+        balance += amount;
+        _ = history.emplace_back("deposit", amount);
+    }
+
+    can_withdraw: (this, amount: money) -> bool = balance - amount >= money(0) - overdraft;
+
+    withdraw: (inout this, amount: money) -> (ok: bool, remaining: money)
+        pre(amount > money(0))
+        post(ok || balance == balance$)
+    = {
+        if !can_withdraw(amount) {
+            ok = false;
+            remaining = balance;
+            return;
+        }
+        balance -= amount;
+        _ = history.emplace_back("withdraw", amount);
+        ok = true;
+        remaining = balance;
+    }
+
+    statement: (this) -> std::string = {
+        s: std::string = "account (id.id)$ (owner)$\n";
+        for history do (entry) {
+            s += "  (entry.first)$ (entry.second.to_string())$\n";
+        }
+        s += "  balance (balance.to_string())$\n";
+        return s;
+    }
+}
+
+bank: type = {
+    accounts: std::map<account_id, account> = ();
+    next_id: i32 = 100;
+    failed: i32 = 0;
+
+    operator=: (out this) = { }
+
+    open: (inout this, owner: std::string, limit: money) -> account_id
+        post(accounts.size() == accounts.size()$ + 1)
+    = {
+        id: account_id = (next_id);
+        next_id++;
+        _ = accounts.emplace(id, account(id, owner, limit));
+        return id;
+    }
+
+    get: (inout this, id: account_id) -> forward account
+        pre<audit>(accounts.contains(id), "no account (id.id)$")
+        = accounts.at(id);
+
+    transfer: (inout this, from: account_id, to: account_id, amount: money) -> bool
+        pre(from != to)
+    = {
+        total_before := total();
+        r := get(from).withdraw(amount);
+        if !r.ok {
+            failed++;
+            return false;
+        }
+        get(to).deposit(amount);
+        assert<audit>(total() == total_before, "money is conserved");
+        return true;
+    }
+
+    total: (this) -> money = {
+        sum: money = ();
+        for accounts do (kv) { sum += kv.second.get_balance(); }
+        return sum;
+    }
+
+    failures: (this) -> i32 = failed;
+
+    report: (this) = {
+        for accounts do (kv) { std::cout << kv.second.statement(); }
+        std::cout << "total (total().to_string())$, failed transfers (failed)$\n";
+    }
+}
+
+apply_interest: (inout b: bank, id: account_id, rate_percent: i64) = {
+    a := b.get(id)&;
+    bal := a*.get_balance();
+    if bal > money(0) {
+        a*.deposit(money(bal.value() * rate_percent / 100));
+    }
+}
+
+main: () = {
+    audit.set_handler(:(msg: * const char, copy where: std::source_location) = {
+        _ = where;
+        std::cout << "audit violation: " << msg << "\n";
+    });
+
+    b: bank = ();
+    alice := b.open("alice", money(0));
+    bob := b.open("bob", money::dollars(50, 0));
+    carol := b.open("carol", money(0));
+
+    b.get(alice).deposit(money::dollars(120, 50));
+    b.get(bob).deposit(money::dollars(10, 5));
+
+    std::cout << "t1 (b.transfer(alice, bob, money::dollars(20, 0)))$\n";
+    std::cout << "t2 (b.transfer(bob, carol, money::dollars(70, 0)))$\n";
+    std::cout << "t3 (b.transfer(bob, carol, money::dollars(1, 0)))$\n";
+    std::cout << "t4 (b.transfer(carol, alice, money::dollars(100, 0)))$\n";
+
+    apply_interest(b, alice, 10);
+    apply_interest(b, bob, 10);
+
+    (r := b.get(carol).withdraw(money::dollars(5, 25))) {
+        std::cout << "carol withdraw (r.ok)$ (r.remaining.to_string())$\n";
+    }
+
+    b.report();
+
+    ids: std::vector<account_id> = (carol, alice, bob);
+    std::ranges::sort(ids);
+    for ids do (i) { std::cout << i.id << " "; }
+    std::cout << "\n";
+    std::cout << "max (std::max(money(5), money(-7)).to_string())$\n";
+
+    try {
+        std::cout << b.get(account_id(999)).owner.size() << "\n";
+    }
+    catch (e: std::out_of_range) {
+        std::cout << "lookup failed\n";
+    }
+    b.report();
+}

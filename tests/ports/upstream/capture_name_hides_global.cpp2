@@ -1,0 +1,13 @@
+// cppfrontier: prints 6. A capture's generated name is none that the function
+//   expression mentions.
+// upstream: prints 2. It names the capture `_0`, which hides the program's `_0`.
+// upstream-output: 2
+#include <iostream>
+
+_0: int = 5;
+
+main: () = {
+    x := 1;
+    f := :() -> int = x$ + _0;
+    std::cout << f() << "\n";
+}

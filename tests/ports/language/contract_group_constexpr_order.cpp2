@@ -1,0 +1,16 @@
+// Source: contracts.md "Contract groups": a `==` function whose
+// precondition names a later contract group reads the group at run time,
+// so the function, defined early for a constant that evaluates it, follows
+// the group's declaration.
+inc: (inout x: int) pre<checks>(x < 100, "small") == { x = x + 1; }
+twice: (x: int) -> int == { a := x; inc(a); inc(a); return a; }
+step: (x: int) -> int pre<n::strict>(x >= 0) == x + 1;
+six: int == twice(4);
+seven: int == step(6);
+main: () = {
+    a := 98;
+    inc(a);
+    std::cout << six << " " << seven << " " << a << " " << step(1) << "\n";
+}
+checks: cpp2::contract_group = ();
+n: namespace = { strict: cpp2::contract_group = (); }

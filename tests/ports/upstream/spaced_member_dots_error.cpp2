@@ -1,0 +1,11 @@
+// cppfrontier: rejects a `..` with spaces around it, since a range is `..<` or `..=`.
+// upstream: emits a member access, which does not compile.
+// expect-error: '..' is a member call, as 'x..f()', written without spaces
+// upstream-cpp1-error: request for member
+// upstream-cpp1-error: b
+// upstream-cpp1-error: in
+main: () = {
+    a: int = 1;
+    b: int = 3;
+    for a .. b do (i) { _ = i; }
+}

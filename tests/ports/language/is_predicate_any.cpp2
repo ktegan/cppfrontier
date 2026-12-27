@@ -1,0 +1,25 @@
+// Source: expressions.md "is": `x is (pred)` of a `std::any` applies a
+// predicate that does not take the `std::any` to a held value of its
+// parameter's type, false when it holds none, as for a `std::optional`; a
+// named function that takes the holder itself is its predicate. Upstream
+// compares the `std::any` with the predicate, and its call with a named
+// function taking the holder is ambiguous.
+posi: (v: int) -> bool = v > 1;
+isany: (v: std::any) -> bool = v.has_value();
+isopt: (v: std::optional<int>) -> bool = v.has_value();
+gen: <T> (a: T) -> int = inspect a -> int {
+    is (:(v: int) -> bool = v > 1;) = 1;
+    is (:(s: std::string) -> bool = s.empty();) = 2;
+    is _ = 0;
+};
+main: () = {
+    a: std::any = 5;
+    l: std::any = 5L;
+    s: std::any = std::string();
+    e: std::any = ();
+    std::cout << (a is (:(v: int) -> bool = v > 1;)) << (a is (:(v: int) -> bool = v > 9;))
+              << (a is (posi)) << (l is (posi)) << (e is (posi)) << "\n";
+    o: std::optional<int> = ();
+    std::cout << (a is (isany)) << (e is (isany)) << (o is (isopt)) << (a is (:(v) -> bool = true;)) << "\n";
+    std::cout << gen(a) << gen(s) << gen(e) << "\n";
+}

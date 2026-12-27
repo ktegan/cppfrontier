@@ -1,0 +1,16 @@
+// cppfrontier: prints ab. The generated assignment sets a member from a list as `p =
+//   std::string{'a', 'b'}`.
+// upstream: prints a. It writes `p = 'a', 'b'`, a comma operator.
+// upstream-output: a
+#include <iostream>
+#include <string>
+S: type = {
+    public p: std::string = "";
+    operator=: (out this) = { }
+    operator=: (out this, _: int) = { p = ('a', 'b'); }
+}
+main: () = {
+    s: S = ();
+    s = 4;
+    std::cout << s.p << "\n";
+}

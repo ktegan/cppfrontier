@@ -1,0 +1,12 @@
+// Source: USING.md, `-Werror=CODE`: a warning of that code is an error, and
+// other warnings stay warnings.
+// flags: -Werror=copied-last-use
+// errors-from: clang
+// expect-error: (11,10): error: 's' is copied at its last use - write 'move s' to move it
+#include <iostream>
+#include <string>
+take: (copy s: std::string) = { std::cout << s << "\n"; }
+main: () = {
+    s: std::string = "s";
+    take(s);
+}

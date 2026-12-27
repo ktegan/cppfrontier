@@ -1,0 +1,33 @@
+// Source: the Cpp1 `overloaded` idiom, `struct overloaded : Fs... { using
+// Fs::operator()...; };`, ported. A pack using-declaration in a type,
+// `using Fs::operator()...;`, declares the member of each base of a pack, and
+// one naming a nested type of a dependent base is a `typename`. Upstream
+// parses neither a pack base nor a pack using-declaration.
+overloaded: <Fs...: type> type = {
+    this: Fs...;
+    operator=: (out this, fs...: Fs) = { Fs... = fs...; }
+    using Fs::operator()...;
+}
+B: <T> type = {
+    Inner: type == T;
+    get: (this, x: T) -> T = x;
+}
+D: <Ts...: type> type = {
+    this: B<Ts>... = ();
+    using B<Ts>::get...;
+}
+E: <Ts...: type> type = {
+    this: B<Ts>... = ();
+    using B<Ts>::Inner...;
+    make: (this) -> Inner = 7;
+}
+main: () = {
+    o: overloaded = (:(x: int) = std::cout << "int " << x << "\n";,
+                     :(x: std::string) = std::cout << "string " << x << "\n";);
+    o(1);
+    v: std::variant<int, std::string> = "s";
+    std::visit(o, v);
+    d: D<int, std::string> = ();
+    std::cout << d.get(2) << " " << d.get(std::string("t")) << "\n";
+    std::cout << E<int>().make() << "\n";
+}

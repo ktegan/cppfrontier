@@ -1,0 +1,18 @@
+// Source: types.md "operator=" and metafunctions.md "polymorphic_base". A
+// copy constructor gives no assignments when a Cpp2 base has none, as a
+// `@polymorphic_base`, so the derived type is copy constructible only.
+Base: @polymorphic_base type = {
+    public n: int = 1;
+    operator=: (out this, x: int) = { n = x; }
+}
+D: type = {
+    this: Base = (2);
+    public m: int = 3;
+    operator=: (out this) = { }
+    operator=: (out this, that) = { Base = (that.n + 10); m = that.m; }
+}
+main: () = {
+    a: D = ();
+    b: D = a;
+    std::cout << b.n << b.m << std::is_copy_assignable_v<D> << "\n";
+}

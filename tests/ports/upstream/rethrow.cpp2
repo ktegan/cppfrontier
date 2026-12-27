@@ -1,0 +1,12 @@
+// cppfrontier: `throw;` rethrows the exception, as in Cpp1.
+// upstream: requires an operand.
+// upstream-error: is not allowed without parentheses
+#include <iostream>
+
+main: () = {
+    try {
+        try { throw(1); }
+        catch (e: int) { throw; }
+    }
+    catch (e: int) { std::cout << e << "\n"; }
+}

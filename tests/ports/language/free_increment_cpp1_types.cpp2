@@ -1,0 +1,28 @@
+// Source: common.md "Operators": the postfix form of a written `operator++`
+// or `operator--` is generated for Cpp1 callers, and returns a copy of the
+// old value. Exercises: a non-member `++` on a type of Cpp1 code (or of an
+// included `.h2` header) that cannot be copied, whose postfix form requires
+// a copyable operand, so it is not viable rather than ill-formed; one on a
+// copyable Cpp1 type, whose postfix form a Cpp1 caller uses; and a `--` that
+// returns `void`, whose postfix form applies it. Upstream's postfix forms
+// copy the first operand and return a value from the `void` one.
+#include <iostream>
+#include <string>
+struct ticket { int n = 0; ticket() = default; ticket(const ticket&) = delete; };
+struct counter { int n = 0; };
+
+operator++: (inout t: ticket) -> forward ticket = { t.n += 2; return t; }
+operator++: (inout c: counter) -> forward counter = { c.n += 1; return c; }
+operator--: (inout c: counter) -> void = { c.n -= 5; }
+
+main: () = {
+    t: ticket = ();
+    t++;
+    std::cout << t.n << " ";
+    c: counter = ();
+    old := operator++(c, 0);
+    operator--(c, 0);
+    std::cout << old.n << " " << c.n << " ";
+    c--;
+    std::cout << c.n << "\n";
+}

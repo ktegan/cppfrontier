@@ -1,0 +1,25 @@
+// Source: LANGUAGE.md "Deduced return types and `==` functions": a namespace
+// function whose result type is deduced moves with its definition ahead of
+// an earlier type whose data member calls it, and a member function whose
+// result type is deduced that a data member initializer names, `plain::s()`,
+// is defined in its type, before or after the type that calls it. Upstream
+// fails with "use before deduction of auto" or an undeclared name.
+user: type = {
+    public size: int = default_size();
+}
+default_size: () -> _ = 10;
+early: type = {
+    public k: int = plain::s();
+}
+plain: type = {
+    s: () -> _ = 7;
+}
+late: type = {
+    public k: int = plain::s() + 1;
+}
+main: () = {
+    u: user = ();
+    e: early = ();
+    l: late = ();
+    std::cout << u.size << " " << e.k << " " << l.k << "\n";
+}

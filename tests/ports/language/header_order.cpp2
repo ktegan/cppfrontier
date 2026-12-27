@@ -1,0 +1,15 @@
+// Source: cppfront options.md "-output" (a `.h2` header is translated to a
+// `.h`): headers that use what the including file declares before its
+// #include, a Cpp1 type and a Cpp2 type, included through a header that has
+// no Cpp2 code, twice. A header with its own guard is included again.
+#include <iostream>
+struct config { int factor = 3; };
+tag: type = { public id: int = 10; }
+#include "header_order_all.h2"
+#include "header_order_all.h2"
+#include "header_order_guarded.h2"
+main: () = {
+    t: tagged<int> = ();
+    t.items.push_back(1);
+    std::cout << scaled(config()) << " " << t.count() << " " << greeting() << "\n";
+}

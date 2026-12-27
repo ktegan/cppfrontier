@@ -1,0 +1,16 @@
+// Source: hello-world.md "Order-independent by default" and the
+// `__identifier__` escape: a name that lowers to `cpp2_<name>` is ordered as
+// any other, so a type derives from an escaped base declared after it, and a
+// function or constant uses an escaped deduced function or constant declared
+// later.
+derived: type = { this: __identifier__union = (); }
+user: () -> int = __identifier__new() + __identifier__and;
+__identifier__new: () = 3;
+__identifier__and: int == __identifier__xor() * 2;
+__identifier__xor: () -> int == 4;
+__identifier__union: @polymorphic_base type = { public w: int = 2; }
+main: () = {
+    d: derived = ();
+    p: * __identifier__union = d&;
+    std::cout << p*.w << " " << user() << "\n";
+}

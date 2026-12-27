@@ -1,0 +1,4 @@
+// The header of ufcs_function_objects.cpp2: a class template whose member's
+// default argument calls `sq` by UFCS, through this header's own function object.
+sq: (n: int) -> int == n * n;
+held: <T> type = { get: (this, n: T = 3.sq()) -> T = n; }

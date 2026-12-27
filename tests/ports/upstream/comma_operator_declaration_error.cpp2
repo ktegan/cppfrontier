@@ -1,0 +1,7 @@
+// cppfrontier: rejects a declaration of `operator,`, as one of `&&`, `||` and unary `&`.
+// upstream: reads this one, at namespace scope, as Cpp1.
+// expect-error: overloading 'operator,' is not allowed
+// upstream-cpp1-error: does not name a type
+X: type = { }
+operator,: (a: X, b: X) -> bool = true;
+main: () = { }

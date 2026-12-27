@@ -1,0 +1,14 @@
+// Experiment trait: a type that gets a function from two traits, or from a base
+// and a trait, declares the one to use; so does a trait that requires two
+// traits with a function of the same name.
+// flags: -experiment=trait
+// expect-error: 'Both' implements both 'Left' and 'Right', which have a function 'side'; declare the one to use in 'Both'
+// expect-error: the trait 'Mid' has a function 'side' from 'Left' and another from 'Right'
+// expect-error: 'Self' is not a trait that 'Self' can require
+Left: @trait type = { side: (this) -> int = 1; }
+Right: @trait type = { side: (this) -> int = 2; }
+Mid: @trait type = { this: Left; this: Right; }
+Self: @trait type = { this: Self; }
+Both: @impl<Left> @impl<Right> type = { }
+Own: @impl<Left> @impl<Right> type = { side: (this) -> int = 3; }
+main: () = { }

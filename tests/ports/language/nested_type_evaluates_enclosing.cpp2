@@ -1,0 +1,18 @@
+// Source: types.md "Type aliases and object aliases": a nested type whose
+// declarations evaluate a member function of its enclosing type, named
+// unqualified (`sz()`) or qualified (`Outer::sz()`), also a nested
+// template's, is defined after that type, where the function is defined,
+// when the type does not hold it whole.
+Outer: @struct type = {
+    sz: () -> int == 3;
+    Inner: @struct type = { b: std::array<int, sz()> = (); }
+    Qualified: @struct type = { b: std::array<int, Outer::sz() + 1> = (); }
+    T: @struct <U> type = { b: std::array<U, sz() * 2> = (); }
+    f: (this) -> int = {
+        x: Inner = ();
+        y: Qualified = ();
+        z: T<long> = ();
+        return x.b.ssize() + 10 * y.b.ssize() + 100 * z.b.ssize();
+    }
+}
+main: () = { o: Outer = (); std::cout << o.f() << "\n"; }
